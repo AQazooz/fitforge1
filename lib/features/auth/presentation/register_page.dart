@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
+import '../../../app/locale_provider.dart';
 import 'auth_controller.dart';
 import 'auth_shell.dart';
 
@@ -29,7 +31,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit(AppStrings strings) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -41,16 +43,14 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           .read(authControllerProvider)
           .signUp(email: _email.text, password: _password.text);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Account created. Check your email if confirmation is enabled.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(strings.accountCreatedNotice)));
       context.go('/login');
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = strings.friendlyAuthError(error));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -58,10 +58,13 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return AuthShell(
-      title: 'Your strongest self\nstarts here.',
-      subtitle:
-          'Create your athlete profile and turn every workout into measurable progress.',
+      title: strings.registerHeroTitle,
+      subtitle: strings.registerHeroSubtitle,
+      languageLabel: strings.toggleLanguageLabel,
+      languageTooltip: strings.toggleLanguageTooltip,
+      onToggleLanguage: () => ref.read(localeProvider.notifier).toggle(),
       child: Form(
         key: _formKey,
         child: Column(
@@ -69,50 +72,50 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Create account',
+              strings.createAccountTitle,
               style: Theme.of(
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Start building your FitForge profile.',
-              style: TextStyle(color: FitForgeColors.muted),
+            Text(
+              strings.createAccountSubtitle,
+              style: const TextStyle(color: FitForgeColors.muted),
             ),
             const SizedBox(height: 28),
             TextFormField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Email',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
+              decoration: InputDecoration(
+                labelText: strings.emailLabel,
+                prefixIcon: const Icon(Icons.mail_outline_rounded),
               ),
               validator: (value) => value == null || !value.contains('@')
-                  ? 'Enter a valid email'
+                  ? strings.invalidEmail
                   : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _password,
               obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password',
-                prefixIcon: Icon(Icons.lock_outline_rounded),
+              decoration: InputDecoration(
+                labelText: strings.passwordLabel,
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
               ),
               validator: (value) => value == null || value.length < 6
-                  ? 'Password must be at least 6 characters'
+                  ? strings.passwordTooShort
                   : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _confirm,
               obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Confirm password',
-                prefixIcon: Icon(Icons.verified_user_outlined),
+              decoration: InputDecoration(
+                labelText: strings.confirmPasswordLabel,
+                prefixIcon: const Icon(Icons.verified_user_outlined),
               ),
               validator: (value) =>
-                  value != _password.text ? 'Passwords do not match' : null,
+                  value != _password.text ? strings.passwordsDoNotMatch : null,
             ),
             if (_error != null) ...[
               const SizedBox(height: 16),
@@ -123,17 +126,18 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             ],
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: _loading ? null : _submit,
+              onPressed: _loading ? null : () => _submit(strings),
               child: _loading
                   ? const SizedBox.square(
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Create account'),
+                  : Text(strings.createAccountTitle),
             ),
+            const SizedBox(height: 6),
             TextButton(
               onPressed: _loading ? null : () => context.go('/login'),
-              child: const Text('Already have an account? Sign in'),
+              child: Text(strings.alreadyHaveAccount),
             ),
           ],
         ),

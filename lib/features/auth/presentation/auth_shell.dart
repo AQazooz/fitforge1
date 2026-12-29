@@ -7,12 +7,18 @@ class AuthShell extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
+    this.languageLabel,
+    this.languageTooltip,
+    this.onToggleLanguage,
     super.key,
   });
 
   final String title;
   final String subtitle;
   final Widget child;
+  final String? languageLabel;
+  final String? languageTooltip;
+  final VoidCallback? onToggleLanguage;
 
   @override
   Widget build(BuildContext context) {
@@ -30,50 +36,78 @@ class AuthShell extends StatelessWidget {
             child: _Glow(size: 460, color: Color(0x1FB7F34A)),
           ),
           SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1080),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wide = constraints.maxWidth >= 820;
-                      final form = ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
-                        child: Card(
-                          color: FitForgeColors.surface.withValues(alpha: .92),
-                          child: Padding(
-                            padding: EdgeInsets.all(wide ? 36 : 24),
-                            child: child,
+            child: Column(
+              children: [
+                if (onToggleLanguage != null && languageLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
                           ),
+                          side: const BorderSide(color: FitForgeColors.outline),
                         ),
-                      );
-                      if (!wide) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _BrandIntro(title: title, subtitle: subtitle),
-                            const SizedBox(height: 28),
-                            form,
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(
-                            child: _BrandIntro(
-                              title: title,
-                              subtitle: subtitle,
-                            ),
-                          ),
-                          const SizedBox(width: 72),
-                          Expanded(child: form),
-                        ],
-                      );
-                    },
+                        onPressed: onToggleLanguage,
+                        icon: const Icon(Icons.language_rounded, size: 18),
+                        label: Text(languageLabel!),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1080),
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final wide = constraints.maxWidth >= 820;
+                            final form = ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              child: Card(
+                                color: FitForgeColors.surface.withValues(
+                                  alpha: .92,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.all(wide ? 36 : 24),
+                                  child: child,
+                                ),
+                              ),
+                            );
+                            if (!wide) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _BrandIntro(title: title, subtitle: subtitle),
+                                  const SizedBox(height: 28),
+                                  form,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(
+                                  child: _BrandIntro(
+                                    title: title,
+                                    subtitle: subtitle,
+                                  ),
+                                ),
+                                const SizedBox(width: 72),
+                                Expanded(child: form),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ],
@@ -89,6 +123,7 @@ class _BrandIntro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -99,7 +134,7 @@ class _BrandIntro extends StatelessWidget {
           title,
           style: Theme.of(context).textTheme.displaySmall?.copyWith(
             fontWeight: FontWeight.w900,
-            height: 1.05,
+            height: rtl ? 1.25 : 1.05,
           ),
         ),
         const SizedBox(height: 14),

@@ -54,6 +54,24 @@ void main() {
     );
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
+    expect(
+      Directionality.of(tester.element(find.byType(AppBar))),
+      TextDirection.rtl,
+    );
+
+    await tester.tap(find.byIcon(Icons.language_rounded));
+    await tester.pumpAndSettle();
+
+    expect(
+      Directionality.of(tester.element(find.byType(AppBar))),
+      TextDirection.ltr,
+    );
+    expect(find.text('FitForge demo'), findsOneWidget);
+
+    await tester.tap(find.text('Training plan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your training plans'), findsOneWidget);
+
     addTearDown(() => tester.binding.setSurfaceSize(null));
   });
 }
