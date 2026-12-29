@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
+import '../../../app/locale_provider.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/auth_shell.dart';
@@ -26,23 +28,29 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(dashboardSnapshotProvider);
+    final strings = AppStrings.of(context);
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 76,
         title: const FitForgeLogo(compact: true),
         actions: [
           IconButton(
-            tooltip: 'Profile',
+            tooltip: strings.toggleLanguageTooltip,
+            onPressed: () => ref.read(localeProvider.notifier).toggle(),
+            icon: const Icon(Icons.language_rounded),
+          ),
+          IconButton(
+            tooltip: strings.profileTooltip,
             onPressed: () => context.push('/profile'),
             icon: const Icon(Icons.person_outline_rounded),
           ),
           IconButton(
-            tooltip: 'Progress',
+            tooltip: strings.progressNav,
             onPressed: () => context.push('/progress'),
             icon: const Icon(Icons.insights_rounded),
           ),
           PopupMenuButton<String>(
-            tooltip: 'More',
+            tooltip: strings.moreTooltip,
             onSelected: (route) async {
               if (route == 'logout') {
                 await ref.read(authControllerProvider).signOut();
@@ -51,13 +59,19 @@ class HomePage extends ConsumerWidget {
                 context.push(route);
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: '/profile', child: Text('Edit profile')),
-              PopupMenuItem(value: '/biometrics', child: Text('Body metrics')),
-              PopupMenuItem(value: '/foods', child: Text('Food database')),
-              PopupMenuItem(value: '/settings', child: Text('Settings')),
-              PopupMenuDivider(),
-              PopupMenuItem(value: 'logout', child: Text('Sign out')),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: '/profile',
+                child: Text(strings.editProfile),
+              ),
+              PopupMenuItem(
+                value: '/biometrics',
+                child: Text(strings.bodyMetrics),
+              ),
+              PopupMenuItem(value: '/foods', child: Text(strings.foodDatabase)),
+              PopupMenuItem(value: '/settings', child: Text(strings.settings)),
+              const PopupMenuDivider(),
+              PopupMenuItem(value: 'logout', child: Text(strings.signOut)),
             ],
           ),
           const SizedBox(width: 12),
@@ -69,12 +83,12 @@ class HomePage extends ConsumerWidget {
           child: FilledButton.icon(
             onPressed: () => ref.invalidate(dashboardSnapshotProvider),
             icon: const Icon(Icons.refresh),
-            label: const Text('Try again'),
+            label: Text(strings.tryAgain),
           ),
         ),
         data: (data) => RefreshIndicator(
           onRefresh: () => ref.refresh(dashboardSnapshotProvider.future),
-          child: _Dashboard(snapshot: data),
+          child: _Dashboard(snapshot: data, strings: strings),
         ),
       ),
       bottomNavigationBar: MediaQuery.sizeOf(context).width < 700
@@ -89,22 +103,22 @@ class HomePage extends ConsumerWidget {
                 ];
                 if (index > 0) context.push(routes[index]);
               },
-              destinations: const [
+              destinations: [
                 NavigationDestination(
-                  icon: Icon(Icons.grid_view_rounded),
-                  label: 'Home',
+                  icon: const Icon(Icons.grid_view_rounded),
+                  label: strings.homeNav,
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.fitness_center_rounded),
-                  label: 'Train',
+                  icon: const Icon(Icons.fitness_center_rounded),
+                  label: strings.trainNav,
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.restaurant_rounded),
-                  label: 'Nutrition',
+                  icon: const Icon(Icons.restaurant_rounded),
+                  label: strings.nutritionNav,
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.insights_rounded),
-                  label: 'Progress',
+                  icon: const Icon(Icons.insights_rounded),
+                  label: strings.progressNav,
                 ),
               ],
             )
@@ -114,8 +128,9 @@ class HomePage extends ConsumerWidget {
 }
 
 class _Dashboard extends StatelessWidget {
-  const _Dashboard({required this.snapshot});
+  const _Dashboard({required this.snapshot, required this.strings});
   final DashboardSnapshot snapshot;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +149,11 @@ class _Dashboard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Hero(name: name, goal: _goal(profile?['goal'] as String?)),
+                    _Hero(
+                      name: name,
+                      goal: strings.goalBadge(profile?['goal'] as String?),
+                      strings: strings,
+                    ),
                     const SizedBox(height: 24),
                     if (wide)
                       Row(
@@ -142,16 +161,22 @@ class _Dashboard extends StatelessWidget {
                         children: [
                           Expanded(
                             flex: 6,
-                            child: _Metrics(data: snapshot.latestBiometrics),
+                            child: _Metrics(
+                              data: snapshot.latestBiometrics,
+                              strings: strings,
+                            ),
                           ),
                           const SizedBox(width: 24),
-                          const Expanded(flex: 5, child: _Actions()),
+                          Expanded(flex: 5, child: _Actions(strings: strings)),
                         ],
                       )
                     else ...[
-                      _Metrics(data: snapshot.latestBiometrics),
+                      _Metrics(
+                        data: snapshot.latestBiometrics,
+                        strings: strings,
+                      ),
                       const SizedBox(height: 24),
-                      const _Actions(),
+                      _Actions(strings: strings),
                     ],
                   ],
                 ),
@@ -162,21 +187,13 @@ class _Dashboard extends StatelessWidget {
       },
     );
   }
-
-  static String _goal(String? goal) => switch (goal) {
-    'muscle_gain' => 'BUILD MUSCLE',
-    'fat_loss' => 'LOSE FAT',
-    'recomposition' => 'RECOMPOSITION',
-    'maintenance' => 'MAINTAIN',
-    'performance' => 'PERFORMANCE',
-    _ => 'BUILD YOUR BEST',
-  };
 }
 
 class _Hero extends StatelessWidget {
-  const _Hero({required this.name, required this.goal});
+  const _Hero({required this.name, required this.goal, required this.strings});
   final String? name;
   final String goal;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -198,30 +215,30 @@ class _Hero extends StatelessWidget {
           children: [
             Text(
               goal,
-              style: const TextStyle(
+              style: TextStyle(
                 color: FitForgeColors.lime,
                 fontWeight: FontWeight.w800,
-                letterSpacing: 1.5,
+                letterSpacing: strings.isArabic ? 0 : 1.5,
               ),
             ),
             const SizedBox(height: 10),
             Text(
-              name?.isNotEmpty == true ? 'Ready, $name?' : 'Ready to forge?',
+              strings.heroGreeting(name),
               style: Theme.of(
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Your future strength is built one session at a time.',
-              style: TextStyle(color: FitForgeColors.muted),
+            Text(
+              strings.heroSubtitle,
+              style: const TextStyle(color: FitForgeColors.muted),
             ),
           ],
         ),
         FilledButton.icon(
           onPressed: () => context.push('/workouts'),
           icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text('Start workout'),
+          label: Text(strings.startWorkout),
         ),
       ],
     ),
@@ -229,16 +246,17 @@ class _Hero extends StatelessWidget {
 }
 
 class _Metrics extends StatelessWidget {
-  const _Metrics({required this.data});
+  const _Metrics({required this.data, required this.strings});
   final Map<String, dynamic>? data;
+  final AppStrings strings;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const _Heading(
-        title: 'Body snapshot',
-        subtitle: 'Your latest recorded metrics',
+      _Heading(
+        title: strings.bodySnapshot,
+        subtitle: strings.bodySnapshotSubtitle,
       ),
       const SizedBox(height: 14),
       if (data == null)
@@ -253,19 +271,20 @@ class _Metrics extends StatelessWidget {
                   color: FitForgeColors.lime,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'No measurements yet',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                Text(
+                  strings.noMeasurementsTitle,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Add your baseline to start tracking progress.',
-                  style: TextStyle(color: FitForgeColors.muted),
+                Text(
+                  strings.noMeasurementsSubtitle,
+                  style: const TextStyle(color: FitForgeColors.muted),
+                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
                 OutlinedButton(
                   onPressed: () => context.push('/biometrics'),
-                  child: const Text('Add measurement'),
+                  child: Text(strings.addMeasurement),
                 ),
               ],
             ),
@@ -282,22 +301,22 @@ class _Metrics extends StatelessWidget {
           children: [
             _Metric(
               icon: Icons.monitor_weight_outlined,
-              label: 'Weight',
+              label: strings.weightLabel,
               value: _number(data!['weight_kg'], ' kg'),
             ),
             _Metric(
               icon: Icons.percent_rounded,
-              label: 'Body fat',
+              label: strings.bodyFatLabel,
               value: _number(data!['body_fat_pct'], '%'),
             ),
             _Metric(
               icon: Icons.fitness_center_rounded,
-              label: 'Muscle',
+              label: strings.muscleLabel,
               value: _number(data!['muscle_mass_kg'], ' kg'),
             ),
             _Metric(
               icon: Icons.speed_rounded,
-              label: 'BMI',
+              label: strings.bmiLabel,
               value: _number(data!['bmi'], ''),
             ),
           ],
@@ -313,38 +332,43 @@ class _Metrics extends StatelessWidget {
 }
 
 class _Actions extends StatelessWidget {
-  const _Actions();
+  const _Actions({required this.strings});
+  final AppStrings strings;
+
   @override
-  Widget build(BuildContext context) => const Column(
+  Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _Heading(title: 'Quick access', subtitle: 'Everything you need today'),
-      SizedBox(height: 14),
+      _Heading(
+        title: strings.quickAccess,
+        subtitle: strings.quickAccessSubtitle,
+      ),
+      const SizedBox(height: 14),
       _Action(
         icon: Icons.fitness_center_rounded,
-        title: 'Training plan',
-        subtitle: 'Open today’s session',
+        title: strings.trainingPlanTitle,
+        subtitle: strings.trainingPlanSubtitle,
         route: '/workouts',
       ),
-      SizedBox(height: 10),
+      const SizedBox(height: 10),
       _Action(
         icon: Icons.restaurant_rounded,
-        title: 'Nutrition',
-        subtitle: 'Track calories and macros',
+        title: strings.nutritionNav,
+        subtitle: strings.nutritionSubtitle,
         route: '/nutrition',
       ),
-      SizedBox(height: 10),
+      const SizedBox(height: 10),
       _Action(
         icon: Icons.auto_awesome_rounded,
-        title: 'Smart coach',
-        subtitle: 'Generate your daily targets',
+        title: strings.smartCoachTitle,
+        subtitle: strings.smartCoachSubtitle,
         route: '/nutrition-coach',
       ),
-      SizedBox(height: 10),
+      const SizedBox(height: 10),
       _Action(
         icon: Icons.insights_rounded,
-        title: 'Progress',
-        subtitle: 'Review performance',
+        title: strings.progressNav,
+        subtitle: strings.progressSubtitle,
         route: '/progress',
       ),
     ],
@@ -388,7 +412,13 @@ class _Metric extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: FitForgeColors.lime),
               const SizedBox(width: 8),
-              Text(label, style: const TextStyle(color: FitForgeColors.muted)),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: FitForgeColors.muted),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),

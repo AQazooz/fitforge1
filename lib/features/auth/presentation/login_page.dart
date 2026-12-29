@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
+import '../../../app/locale_provider.dart';
 import '../../../core/config/env.dart';
 import 'auth_controller.dart';
 import 'auth_shell.dart';
@@ -28,7 +30,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit(AppStrings strings) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _loading = true;
@@ -41,7 +43,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           .signIn(email: _email.text, password: _password.text);
       if (mounted) context.go('/');
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() => _error = strings.friendlyAuthError(error));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -49,10 +53,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return AuthShell(
-      title: 'Build strength.\nTrack progress.',
-      subtitle:
-          'Training, nutrition, and body insights — forged into one focused experience.',
+      title: strings.loginHeroTitle,
+      subtitle: strings.loginHeroSubtitle,
+      languageLabel: strings.toggleLanguageLabel,
+      languageTooltip: strings.toggleLanguageTooltip,
+      onToggleLanguage: () => ref.read(localeProvider.notifier).toggle(),
       child: Form(
         key: _formKey,
         child: Column(
@@ -60,38 +67,38 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Welcome back',
+              strings.welcomeBack,
               style: Theme.of(
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Sign in to continue your training.',
-              style: TextStyle(color: FitForgeColors.muted),
+            Text(
+              strings.signInSubtitle,
+              style: const TextStyle(color: FitForgeColors.muted),
             ),
             const SizedBox(height: 28),
             TextFormField(
               controller: _email,
               keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: 'Email',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
+              decoration: InputDecoration(
+                labelText: strings.emailLabel,
+                prefixIcon: const Icon(Icons.mail_outline_rounded),
               ),
               validator: (value) => value == null || !value.contains('@')
-                  ? 'Enter a valid email'
+                  ? strings.invalidEmail
                   : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _password,
               obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password',
-                prefixIcon: Icon(Icons.lock_outline_rounded),
+              decoration: InputDecoration(
+                labelText: strings.passwordLabel,
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
               ),
               validator: (value) => value == null || value.length < 6
-                  ? 'Password must be at least 6 characters'
+                  ? strings.passwordTooShort
                   : null,
             ),
             if (_error != null) ...[
@@ -103,24 +110,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ],
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: _loading ? null : _submit,
+              onPressed: _loading ? null : () => _submit(strings),
               child: _loading
                   ? const SizedBox.square(
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Sign in'),
+                  : Text(strings.signIn),
             ),
+            const SizedBox(height: 6),
             TextButton(
               onPressed: _loading ? null : () => context.go('/register'),
-              child: const Text('Create an account'),
+              child: Text(strings.createAnAccount),
             ),
             if (AppEnv.demoMode) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _loading ? null : () => context.go('/demo'),
                 icon: const Icon(Icons.visibility_rounded),
-                label: const Text('Demo preview'),
+                label: Text(strings.demoPreview),
               ),
             ],
           ],

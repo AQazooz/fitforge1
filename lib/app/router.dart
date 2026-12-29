@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/config/supabase_config.dart';
 import '../core/config/env.dart';
+import 'locale_provider.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/register_page.dart';
 import '../features/biometrics/presentation/biometrics_page.dart';
@@ -78,7 +79,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
       if (AppEnv.demoMode)
-        GoRoute(path: '/demo', builder: (_, _) => const DemoPreviewPage()),
+        GoRoute(
+          path: '/demo',
+          builder: (_, _) => Consumer(
+            builder: (context, ref, _) {
+              final isArabic = ref.watch(localeProvider).languageCode == 'ar';
+              return DemoPreviewPage(
+                arabic: isArabic,
+                onToggleLanguage: () =>
+                    ref.read(localeProvider.notifier).toggle(),
+              );
+            },
+          ),
+        ),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(
         path: '/profile-setup',
