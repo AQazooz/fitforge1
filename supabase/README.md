@@ -1,6 +1,6 @@
 # FitForge Supabase
 
-Project ref: `nhiuqjuwbahiffwltnzd`
+Project ref: `ldsbwjuvdwforlshtruu` (`FitForge`, `eu-central-1`, PostgreSQL 17)
 
 ## Database
 
@@ -16,6 +16,7 @@ The initial schema is already deployed to the connected Supabase project. It inc
 - workout_log_sets
 - nutrition_targets
 - nutrition_logs
+- food_catalog
 
 RLS is enabled on all application tables. Authorization is based on the authenticated user's `auth.uid()` and ownership relationships.
 

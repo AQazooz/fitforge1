@@ -55,6 +55,7 @@ class HomePage extends ConsumerWidget {
               PopupMenuItem(value: '/profile', child: Text('Edit profile')),
               PopupMenuItem(value: '/biometrics', child: Text('Body metrics')),
               PopupMenuItem(value: '/foods', child: Text('Food database')),
+              PopupMenuItem(value: '/settings', child: Text('Settings')),
               PopupMenuDivider(),
               PopupMenuItem(value: 'logout', child: Text('Sign out')),
             ],
