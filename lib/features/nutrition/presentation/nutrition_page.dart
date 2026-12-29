@@ -1,77 +1,105 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/fitforge_theme.dart';
 import '../../../app/responsive.dart';
+import '../../../core/config/supabase_config.dart';
 import '../data/nutrition_repository.dart';
 
-class NutritionPage extends StatefulWidget {
+final nutritionRepositoryProvider = Provider<NutritionRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : NutritionRepository(client);
+});
+
+final nutritionDayProvider = FutureProvider.family<NutritionDay, DateTime>((
+  ref,
+  day,
+) async {
+  final repo = ref.watch(nutritionRepositoryProvider);
+  if (repo == null) throw StateError('Supabase is not configured.');
+  return repo.loadDay(day);
+});
+
+class NutritionPage extends ConsumerStatefulWidget {
   const NutritionPage({super.key});
 
   @override
-  State<NutritionPage> createState() => _NutritionPageState();
+  ConsumerState<NutritionPage> createState() => _NutritionPageState();
 }
 
-class _NutritionPageState extends State<NutritionPage> {
-  late final NutritionRepository _repository;
+class _NutritionPageState extends ConsumerState<NutritionPage> {
   late DateTime _selectedDay;
-  late Future<NutritionDay> _dayFuture;
 
   @override
   void initState() {
     super.initState();
-    _repository = NutritionRepository(Supabase.instance.client);
-    _selectedDay = DateTime.now();
-    _dayFuture = _load();
+    final now = DateTime.now();
+    _selectedDay = DateTime(now.year, now.month, now.day);
   }
 
-  Future<NutritionDay> _load() => _repository.loadDay(_selectedDay);
-
-  void _refresh() => setState(() => _dayFuture = _load());
+  void _refresh() => ref.invalidate(nutritionDayProvider(_selectedDay));
 
   void _changeDay(int offset) {
     setState(() {
       _selectedDay = _selectedDay.add(Duration(days: offset));
-      _dayFuture = _load();
     });
   }
 
-  Future<void> _addFood() async {
+  Future<void> _addOrEditFood({Map<String, dynamic>? existing}) async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
     final result = await showDialog<_FoodFormResult>(
       context: context,
-      builder: (_) => const _FoodDialog(),
+      builder: (_) => _FoodDialog(existing: existing),
     );
     if (result == null) return;
     try {
-      await _repository.addFood(
-        consumedAt: DateTime(
-          _selectedDay.year,
-          _selectedDay.month,
-          _selectedDay.day,
-          result.time.hour,
-          result.time.minute,
-        ),
-        foodName: result.foodName,
-        mealType: result.mealType,
-        calories: result.calories,
-        proteinG: result.protein,
-        carbsG: result.carbs,
-        fatG: result.fat,
-        servingSize: result.servingSize,
-      );
+      if (existing == null) {
+        await repo.addFood(
+          consumedAt: DateTime(
+            _selectedDay.year,
+            _selectedDay.month,
+            _selectedDay.day,
+            result.time.hour,
+            result.time.minute,
+          ),
+          foodName: result.foodName,
+          mealType: result.mealType,
+          calories: result.calories,
+          proteinG: result.protein,
+          carbsG: result.carbs,
+          fatG: result.fat,
+          servingSize: result.servingSize,
+        );
+      } else {
+        await repo.updateFood(
+          id: existing['id'] as String,
+          foodName: result.foodName,
+          mealType: result.mealType,
+          calories: result.calories,
+          proteinG: result.protein,
+          carbsG: result.carbs,
+          fatG: result.fat,
+          servingSize: result.servingSize,
+        );
+      }
       _refresh();
     } catch (error) {
       if (mounted) _showError('Could not save food: $error');
     }
   }
 
-  Future<void> _editTarget() async {
+  Future<void> _editTarget({Map<String, dynamic>? existing}) async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
     final result = await showDialog<_TargetFormResult>(
       context: context,
-      builder: (_) => const _TargetDialog(),
+      builder: (_) => _TargetDialog(existing: existing),
     );
     if (result == null) return;
     try {
-      await _repository.saveTarget(
+      await repo.saveTarget(
         effectiveFrom: _selectedDay,
         calories: result.calories,
         proteinG: result.protein,
@@ -86,8 +114,10 @@ class _NutritionPageState extends State<NutritionPage> {
   }
 
   Future<void> _deleteFood(String id) async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
     try {
-      await _repository.deleteFood(id);
+      await repo.deleteFood(id);
       _refresh();
     } catch (error) {
       if (mounted) _showError('Could not delete food: $error');
@@ -102,111 +132,161 @@ class _NutritionPageState extends State<NutritionPage> {
 
   @override
   Widget build(BuildContext context) {
+    final dayAsync = ref.watch(nutritionDayProvider(_selectedDay));
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Nutrition'),
         actions: [
           IconButton(
-            onPressed: _editTarget,
+            onPressed: () => context.push('/foods'),
+            icon: const Icon(Icons.search_rounded),
+            tooltip: 'Food database',
+          ),
+          IconButton(
+            onPressed: () => context.push('/nutrition-coach'),
+            icon: const Icon(Icons.auto_awesome_rounded),
+            tooltip: 'Nutrition Coach',
+          ),
+          IconButton(
+            onPressed: () => _editTarget(existing: dayAsync.value?.target),
             icon: const Icon(Icons.tune),
             tooltip: 'Set targets',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addFood,
+        onPressed: () => _addOrEditFood(),
         icon: const Icon(Icons.add),
         label: const Text('Add food'),
       ),
-      body: FutureBuilder<NutritionDay>(
-        future: _dayFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: FilledButton.icon(
-                onPressed: _refresh,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            );
-          }
-
-          final day = snapshot.data!;
-          return RefreshIndicator(
-            onRefresh: () async => _refresh(),
-            child: FitForgePage(
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  const FitForgeSectionTitle(
-                    title: 'Fuel your training',
-                    subtitle: 'Track what supports your performance.',
-                  ),
-                  const SizedBox(height: 18),
-                  _DaySelector(
-                    day: _selectedDay,
-                    onPrevious: () => _changeDay(-1),
-                    onNext: () => _changeDay(1),
-                  ),
-                  const SizedBox(height: 16),
-                  _SummaryCard(day: day, onSetTarget: _editTarget),
-                  const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Today\'s food',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
+      body: dayAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: FilledButton.icon(
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ),
+        data: (day) => RefreshIndicator(
+          onRefresh: () =>
+              ref.refresh(nutritionDayProvider(_selectedDay).future),
+          child: FitForgePage(
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const FitForgeSectionTitle(
+                  title: 'Fuel your training',
+                  subtitle: 'Track what supports your performance.',
+                ),
+                const SizedBox(height: 18),
+                _DaySelector(
+                  day: _selectedDay,
+                  onPrevious: () => _changeDay(-1),
+                  onNext: () => _changeDay(1),
+                ),
+                const SizedBox(height: 16),
+                _SummaryCard(
+                  day: day,
+                  onSetTarget: () => _editTarget(existing: day.target),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Meals logged',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
                       ),
-                      Text('${day.logs.length} entries'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (day.logs.isEmpty)
-                    const Card(
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text('No food logged for this day yet.'),
-                      ),
-                    )
-                  else
-                    ...day.logs.map((food) {
-                      final meal = (food['meal_type'] as String?) ?? 'Meal';
-                      final calories = (food['calories'] as num?)?.toInt() ?? 0;
-                      final protein =
-                          (food['protein_g'] as num?)?.toDouble() ?? 0;
-                      return Card(
-                        child: ListTile(
-                          title: Text('${food['food_name']}'),
-                          subtitle: Text(
-                            '$meal • ${food['serving_size'] ?? ''} • ${protein.toStringAsFixed(0)}g protein',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                    ),
+                    Text('${day.logs.length} entries'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (day.logs.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('No food logged for this day yet.'),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 10,
                             children: [
-                              Text('$calories kcal'),
-                              IconButton(
-                                tooltip: 'Delete',
+                              OutlinedButton.icon(
+                                onPressed: () => context.push('/foods'),
+                                icon: const Icon(Icons.search_rounded),
+                                label: const Text('Browse food catalog'),
+                              ),
+                              OutlinedButton.icon(
                                 onPressed: () =>
-                                    _deleteFood(food['id'] as String),
-                                icon: const Icon(Icons.delete_outline),
+                                    context.push('/nutrition-coach'),
+                                icon: const Icon(Icons.auto_awesome_rounded),
+                                label: const Text('Nutrition Coach'),
                               ),
                             ],
                           ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  ...day.logs.map((food) {
+                    final meal = NutritionRepository.formatMealTypeLabel(
+                      food['meal_type'] as String?,
+                    );
+                    final calories = (food['calories'] as num?)?.toInt() ?? 0;
+                    final protein =
+                        (food['protein_g'] as num?)?.toDouble() ?? 0;
+                    final carbs = (food['carbs_g'] as num?)?.toDouble() ?? 0;
+                    final fat = (food['fat_g'] as num?)?.toDouble() ?? 0;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        title: Text(
+                          '${food['food_name']}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
-                      );
-                    }),
-                ],
-              ),
+                        subtitle: Text(
+                          '$meal • ${food['serving_size'] ?? ''}\nP ${protein.toStringAsFixed(0)}g • C ${carbs.toStringAsFixed(0)}g • F ${fat.toStringAsFixed(0)}g',
+                        ),
+                        isThreeLine: true,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$calories kcal',
+                              style: const TextStyle(
+                                color: FitForgeColors.lime,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit',
+                              onPressed: () => _addOrEditFood(existing: food),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete',
+                              onPressed: () =>
+                                  _deleteFood(food['id'] as String),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 72),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -290,6 +370,14 @@ class _SummaryCard extends StatelessWidget {
               target: day.targetFat?.toDouble(),
               unit: 'g',
             ),
+            if (day.targetFiber != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Daily fiber goal: ${day.targetFiber!.toStringAsFixed(0)} g',
+                  style: const TextStyle(color: FitForgeColors.muted),
+                ),
+              ),
             if (day.target == null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -339,7 +427,7 @@ class _MacroProgress extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          LinearProgressIndicator(value: target == null ? null : ratio),
+          LinearProgressIndicator(value: target == null ? 0.0 : ratio),
         ],
       ),
     );
@@ -368,29 +456,47 @@ class _FoodFormResult {
 }
 
 class _FoodDialog extends StatefulWidget {
-  const _FoodDialog();
+  const _FoodDialog({this.existing});
+  final Map<String, dynamic>? existing;
+
   @override
   State<_FoodDialog> createState() => _FoodDialogState();
 }
 
 class _FoodDialogState extends State<_FoodDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _calories = TextEditingController();
-  final _protein = TextEditingController();
-  final _carbs = TextEditingController();
-  final _fat = TextEditingController();
-  final _serving = TextEditingController(text: '1 serving');
-  String _mealType = 'snack';
+  late final TextEditingController _name;
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _carbs;
+  late final TextEditingController _fat;
+  late final TextEditingController _serving;
+  late String _mealType;
 
-  static const _mealOptions = <String, String>{
-    'breakfast': 'Breakfast',
-    'lunch': 'Lunch',
-    'dinner': 'Dinner',
-    'snack': 'Snack',
-    'pre_workout': 'Pre-workout',
-    'post_workout': 'Post-workout',
-  };
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _name = TextEditingController(text: e?['food_name'] as String? ?? '');
+    _calories = TextEditingController(
+      text: e?['calories'] != null ? '${e!['calories']}' : '',
+    );
+    _protein = TextEditingController(
+      text: e?['protein_g'] != null ? '${e!['protein_g']}' : '',
+    );
+    _carbs = TextEditingController(
+      text: e?['carbs_g'] != null ? '${e!['carbs_g']}' : '',
+    );
+    _fat = TextEditingController(
+      text: e?['fat_g'] != null ? '${e!['fat_g']}' : '',
+    );
+    _serving = TextEditingController(
+      text: e?['serving_size'] as String? ?? '1 serving',
+    );
+    _mealType = NutritionRepository.normalizeMealType(
+      e?['meal_type'] as String? ?? 'snack',
+    );
+  }
 
   @override
   void dispose() {
@@ -410,7 +516,7 @@ class _FoodDialogState extends State<_FoodDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Add food'),
+      title: Text(widget.existing == null ? 'Add food' : 'Edit food'),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -423,10 +529,11 @@ class _FoodDialogState extends State<_FoodDialog> {
                 validator: (v) =>
                     v == null || v.trim().isEmpty ? 'Required' : null,
               ),
+              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _mealType,
                 decoration: const InputDecoration(labelText: 'Meal type'),
-                items: _mealOptions.entries
+                items: NutritionRepository.mealLabels.entries
                     .map(
                       (entry) => DropdownMenuItem(
                         value: entry.key,
@@ -436,16 +543,21 @@ class _FoodDialogState extends State<_FoodDialog> {
                     .toList(),
                 onChanged: (v) => setState(() => _mealType = v!),
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _serving,
                 decoration: const InputDecoration(labelText: 'Serving size'),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Required' : null,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _calories,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Calories'),
                 validator: _numberValidator,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _protein,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -454,6 +566,7 @@ class _FoodDialogState extends State<_FoodDialog> {
                 decoration: const InputDecoration(labelText: 'Protein (g)'),
                 validator: _doubleValidator,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _carbs,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -462,6 +575,7 @@ class _FoodDialogState extends State<_FoodDialog> {
                 decoration: const InputDecoration(labelText: 'Carbs (g)'),
                 validator: _doubleValidator,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _fat,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -487,10 +601,10 @@ class _FoodDialogState extends State<_FoodDialog> {
               _FoodFormResult(
                 foodName: _name.text,
                 mealType: _mealType,
-                calories: int.parse(_calories.text),
-                protein: double.parse(_protein.text),
-                carbs: double.parse(_carbs.text),
-                fat: double.parse(_fat.text),
+                calories: int.parse(_calories.text.trim()),
+                protein: double.parse(_protein.text.trim()),
+                carbs: double.parse(_carbs.text.trim()),
+                fat: double.parse(_fat.text.trim()),
                 servingSize: _serving.text,
                 time: TimeOfDay.now(),
               ),
@@ -503,13 +617,17 @@ class _FoodDialogState extends State<_FoodDialog> {
   }
 
   String? _numberValidator(String? value) {
-    final parsed = int.tryParse(value ?? '');
-    return parsed == null || parsed < 0 ? 'Enter a valid number' : null;
+    final parsed = int.tryParse((value ?? '').trim());
+    return parsed == null || parsed < 0 || parsed > 10000
+        ? 'Enter 0–10000'
+        : null;
   }
 
   String? _doubleValidator(String? value) {
-    final parsed = double.tryParse(value ?? '');
-    return parsed == null || parsed < 0 ? 'Enter a valid number' : null;
+    final parsed = double.tryParse((value ?? '').trim());
+    return parsed == null || parsed < 0 || parsed > 1000
+        ? 'Enter 0–1000'
+        : null;
   }
 }
 
@@ -529,18 +647,41 @@ class _TargetFormResult {
 }
 
 class _TargetDialog extends StatefulWidget {
-  const _TargetDialog();
+  const _TargetDialog({this.existing});
+  final Map<String, dynamic>? existing;
+
   @override
   State<_TargetDialog> createState() => _TargetDialogState();
 }
 
 class _TargetDialogState extends State<_TargetDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _calories = TextEditingController();
-  final _protein = TextEditingController();
-  final _carbs = TextEditingController();
-  final _fat = TextEditingController();
-  final _fiber = TextEditingController(text: '30');
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _carbs;
+  late final TextEditingController _fat;
+  late final TextEditingController _fiber;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _calories = TextEditingController(
+      text: e?['calories'] != null ? '${e!['calories']}' : '',
+    );
+    _protein = TextEditingController(
+      text: e?['protein_g'] != null ? '${e!['protein_g']}' : '',
+    );
+    _carbs = TextEditingController(
+      text: e?['carbs_g'] != null ? '${e!['carbs_g']}' : '',
+    );
+    _fat = TextEditingController(
+      text: e?['fat_g'] != null ? '${e!['fat_g']}' : '',
+    );
+    _fiber = TextEditingController(
+      text: e?['fiber_g'] != null ? '${e!['fiber_g']}' : '30',
+    );
+  }
 
   @override
   void dispose() {
@@ -551,8 +692,10 @@ class _TargetDialogState extends State<_TargetDialog> {
   }
 
   String? _validate(String? value) {
-    final parsed = double.tryParse(value ?? '');
-    return parsed == null || parsed < 0 ? 'Enter a valid number' : null;
+    final parsed = double.tryParse((value ?? '').trim());
+    return parsed == null || parsed < 0 || parsed > 1000
+        ? 'Enter 0–1000'
+        : null;
   }
 
   @override
@@ -570,12 +713,13 @@ class _TargetDialogState extends State<_TargetDialog> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Calories'),
                 validator: (v) {
-                  final parsed = int.tryParse(v ?? '');
-                  return parsed == null || parsed <= 0
-                      ? 'Enter calories above 0'
+                  final parsed = int.tryParse((v ?? '').trim());
+                  return parsed == null || parsed < 500 || parsed > 15000
+                      ? 'Enter 500–15000 kcal'
                       : null;
                 },
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _protein,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -584,6 +728,7 @@ class _TargetDialogState extends State<_TargetDialog> {
                 decoration: const InputDecoration(labelText: 'Protein (g)'),
                 validator: _validate,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _carbs,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -592,6 +737,7 @@ class _TargetDialogState extends State<_TargetDialog> {
                 decoration: const InputDecoration(labelText: 'Carbs (g)'),
                 validator: _validate,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _fat,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -600,6 +746,7 @@ class _TargetDialogState extends State<_TargetDialog> {
                 decoration: const InputDecoration(labelText: 'Fat (g)'),
                 validator: _validate,
               ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _fiber,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -623,11 +770,11 @@ class _TargetDialogState extends State<_TargetDialog> {
             Navigator.pop(
               context,
               _TargetFormResult(
-                calories: int.parse(_calories.text),
-                protein: double.parse(_protein.text),
-                carbs: double.parse(_carbs.text),
-                fat: double.parse(_fat.text),
-                fiber: double.parse(_fiber.text),
+                calories: int.parse(_calories.text.trim()),
+                protein: double.parse(_protein.text.trim()),
+                carbs: double.parse(_carbs.text.trim()),
+                fat: double.parse(_fat.text.trim()),
+                fiber: double.parse(_fiber.text.trim()),
               ),
             );
           },
