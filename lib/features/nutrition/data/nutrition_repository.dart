@@ -1,5 +1,61 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+class NutritionValidator {
+  const NutritionValidator._();
+
+  static void validateMacro(double value, String name) {
+    if (!value.isFinite || value < 0 || value > 1000) {
+      throw ArgumentError.value(value, name, 'must be between 0 and 1000');
+    }
+  }
+
+  static void validateTarget({
+    required int calories,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+    required double fiberG,
+  }) {
+    if (calories < 500 || calories > 15000) {
+      throw ArgumentError.value(
+        calories,
+        'calories',
+        'must be between 500 and 15000',
+      );
+    }
+    validateMacro(proteinG, 'proteinG');
+    validateMacro(carbsG, 'carbsG');
+    validateMacro(fatG, 'fatG');
+    validateMacro(fiberG, 'fiberG');
+  }
+
+  static void validateFood({
+    required String foodName,
+    required int calories,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+    required String servingSize,
+  }) {
+    if (foodName.trim().isEmpty) {
+      throw ArgumentError('Food name is required.');
+    }
+    if (servingSize.trim().isEmpty) {
+      throw ArgumentError('Serving size is required.');
+    }
+    if (calories < 0 || calories > 10000) {
+      throw ArgumentError.value(
+        calories,
+        'calories',
+        'must be between 0 and 10000',
+      );
+    }
+    validateMacro(proteinG, 'proteinG');
+    validateMacro(carbsG, 'carbsG');
+    validateMacro(fatG, 'fatG');
+  }
+}
+
 class NutritionDay {
   const NutritionDay({required this.target, required this.logs});
 
@@ -77,7 +133,10 @@ class NutritionRepository {
         .from('users_profiles')
         .select('date_of_birth, sex, height_cm, training_level, goal')
         .eq('id', _userId)
-        .single();
+        .maybeSingle();
+    if (profile == null) {
+      throw StateError('Complete your profile first.');
+    }
 
     final biometrics = await _client
         .from('athlete_biometrics')
@@ -101,10 +160,18 @@ class NutritionRepository {
     required double fatG,
     required double fiberG,
   }) async {
+    final userId = _userId;
+    NutritionValidator.validateTarget(
+      calories: calories,
+      proteinG: proteinG,
+      carbsG: carbsG,
+      fatG: fatG,
+      fiberG: fiberG,
+    );
     final row = await _client
         .from('nutrition_targets')
         .upsert({
-          'user_id': _userId,
+          'user_id': userId,
           'effective_from': _dateOnly(effectiveFrom),
           'calories': calories,
           'protein_g': proteinG,
@@ -129,10 +196,19 @@ class NutritionRepository {
     required double fatG,
     required String servingSize,
   }) async {
+    final userId = _userId;
+    NutritionValidator.validateFood(
+      foodName: foodName,
+      calories: calories,
+      proteinG: proteinG,
+      carbsG: carbsG,
+      fatG: fatG,
+      servingSize: servingSize,
+    );
     final row = await _client
         .from('nutrition_logs')
         .insert({
-          'user_id': _userId,
+          'user_id': userId,
           'consumed_at': consumedAt.toUtc().toIso8601String(),
           'meal_type': normalizeMealType(mealType),
           'food_name': foodName.trim(),
@@ -149,6 +225,45 @@ class NutritionRepository {
     }
   }
 
+  Future<void> updateFood({
+    required String id,
+    required String foodName,
+    required String mealType,
+    required int calories,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+    required String servingSize,
+  }) async {
+    final userId = _userId;
+    NutritionValidator.validateFood(
+      foodName: foodName,
+      calories: calories,
+      proteinG: proteinG,
+      carbsG: carbsG,
+      fatG: fatG,
+      servingSize: servingSize,
+    );
+    final row = await _client
+        .from('nutrition_logs')
+        .update({
+          'meal_type': normalizeMealType(mealType),
+          'food_name': foodName.trim(),
+          'calories': calories,
+          'protein_g': proteinG,
+          'carbs_g': carbsG,
+          'fat_g': fatG,
+          'serving_size': servingSize.trim(),
+        })
+        .eq('id', id)
+        .eq('user_id', userId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) {
+      throw StateError('Food entry was not found.');
+    }
+  }
+
   Future<void> deleteFood(String id) async {
     final row = await _client
         .from('nutrition_logs')
@@ -162,6 +277,15 @@ class NutritionRepository {
     }
   }
 
+  static const mealLabels = <String, String>{
+    'breakfast': 'Breakfast',
+    'lunch': 'Lunch',
+    'dinner': 'Dinner',
+    'snack': 'Snack',
+    'pre_workout': 'Pre-workout',
+    'post_workout': 'Post-workout',
+  };
+
   static const _mealTypes = {
     'breakfast',
     'lunch',
@@ -174,6 +298,11 @@ class NutritionRepository {
   static String normalizeMealType(String mealType) {
     final normalized = mealType.trim().toLowerCase().replaceAll(' ', '_');
     return _mealTypes.contains(normalized) ? normalized : 'snack';
+  }
+
+  static String formatMealTypeLabel(String? mealType) {
+    if (mealType == null) return 'Snack';
+    return mealLabels[normalizeMealType(mealType)] ?? 'Snack';
   }
 
   static String _dateOnly(DateTime date) =>
