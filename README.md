@@ -44,7 +44,7 @@ test/
 
 ## Backend
 
-Supabase project ref: `nhiuqjuwbahiffwltnzd`
+Supabase project ref: `ldsbwjuvdwforlshtruu` (`FitForge`, `eu-central-1`)
 
 The production database contains the FitForge domain model for profiles, biometrics, exercises, workout plans and logs, and nutrition tracking. RLS is enabled on the application tables and ownership policies are defined in the schema migration.
 
@@ -64,7 +64,7 @@ The Flutter client reads only public Supabase configuration at runtime:
 
 ```bash
 flutter run \
-  --dart-define=SUPABASE_URL=https://nhiuqjuwbahiffwltnzd.supabase.co \
+  --dart-define=SUPABASE_URL=https://ldsbwjuvdwforlshtruu.supabase.co \
   --dart-define=SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
 ```
 

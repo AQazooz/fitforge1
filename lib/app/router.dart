@@ -16,6 +16,7 @@ import '../features/nutrition/presentation/nutrition_coach_page.dart';
 import '../features/nutrition/presentation/nutrition_page.dart';
 import '../features/profile/presentation/profile_providers.dart';
 import '../features/profile/presentation/profile_setup_page.dart';
+import '../features/settings/presentation/settings_page.dart';
 import '../features/workouts/presentation/progress_page.dart';
 import '../features/workouts/presentation/workouts_page.dart';
 import '../features/demo/presentation/demo_preview_page.dart';
@@ -40,6 +41,7 @@ Future<String?> appRedirect({
     '/foods',
     '/biometrics',
     '/profile',
+    '/settings',
   }.contains(location);
 
   if (!isAuthenticated) return isAuthRoute ? null : '/login';
@@ -96,6 +98,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/foods', builder: (_, _) => const FoodSearchPage()),
       GoRoute(path: '/biometrics', builder: (_, _) => const BiometricsPage()),
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
     ],
     errorBuilder: (_, state) => Scaffold(
       body: Center(
