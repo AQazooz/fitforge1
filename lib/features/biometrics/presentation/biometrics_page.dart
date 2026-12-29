@@ -185,12 +185,24 @@ class _MetricDialogState extends State<_MetricDialog> {
     super.dispose();
   }
 
-  String? _positive(String? value, {bool required = false}) {
+  String? _positive(String? value, {bool required = false, double? max}) {
     if (value == null || value.trim().isEmpty) {
       return required ? 'Required' : null;
     }
     final number = double.tryParse(value);
-    return number == null || number <= 0 ? 'Enter a valid value' : null;
+    if (number == null || number <= 0 || (max != null && number > max)) {
+      return 'Enter a valid value';
+    }
+    return null;
+  }
+
+  String? _bodyFatValidator(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final number = double.tryParse(value);
+    if (number == null || number < 0 || number > 100) {
+      return 'Enter a percentage between 0 and 100';
+    }
+    return null;
   }
 
   Future<void> _pickDate() async {
@@ -234,7 +246,7 @@ class _MetricDialogState extends State<_MetricDialog> {
                   decimal: true,
                 ),
                 decoration: const InputDecoration(labelText: 'Body fat (%)'),
-                validator: _positive,
+                validator: _bodyFatValidator,
               ),
               TextFormField(
                 controller: _muscle,

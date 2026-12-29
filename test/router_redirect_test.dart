@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitforge/app/router.dart';
+import 'package:fitforge/features/profile/presentation/profile_providers.dart';
 
 void main() {
   test(

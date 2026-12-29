@@ -1,19 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/auth_shell.dart';
 import '../data/dashboard_repository.dart';
 
-final dashboardRepositoryProvider = Provider<DashboardRepository>(
-  (ref) => DashboardRepository(Supabase.instance.client),
-);
-final dashboardSnapshotProvider = FutureProvider<DashboardSnapshot>(
-  (ref) => ref.read(dashboardRepositoryProvider).loadSnapshot(),
-);
+final dashboardRepositoryProvider = Provider<DashboardRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : DashboardRepository(client);
+});
+final dashboardSnapshotProvider = FutureProvider<DashboardSnapshot>((ref) {
+  final repo = ref.watch(dashboardRepositoryProvider);
+  if (repo == null) {
+    throw StateError('Supabase is not configured.');
+  }
+  return repo.loadSnapshot();
+});
 
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
@@ -26,6 +31,11 @@ class HomePage extends ConsumerWidget {
         toolbarHeight: 76,
         title: const FitForgeLogo(compact: true),
         actions: [
+          IconButton(
+            tooltip: 'Profile',
+            onPressed: () => context.push('/profile'),
+            icon: const Icon(Icons.person_outline_rounded),
+          ),
           IconButton(
             tooltip: 'Progress',
             onPressed: () => context.push('/progress'),
@@ -155,6 +165,7 @@ class _Dashboard extends StatelessWidget {
   static String _goal(String? goal) => switch (goal) {
     'muscle_gain' => 'BUILD MUSCLE',
     'fat_loss' => 'LOSE FAT',
+    'recomposition' => 'RECOMPOSITION',
     'maintenance' => 'MAINTAIN',
     'performance' => 'PERFORMANCE',
     _ => 'BUILD YOUR BEST',
