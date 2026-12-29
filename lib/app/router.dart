@@ -14,16 +14,13 @@ import '../features/dashboard/presentation/home_page.dart';
 import '../features/nutrition/presentation/food_search_page.dart';
 import '../features/nutrition/presentation/nutrition_coach_page.dart';
 import '../features/nutrition/presentation/nutrition_page.dart';
-import '../features/profile/data/profile_repository.dart';
+import '../features/profile/presentation/profile_providers.dart';
 import '../features/profile/presentation/profile_setup_page.dart';
 import '../features/workouts/presentation/progress_page.dart';
 import '../features/workouts/presentation/workouts_page.dart';
 import '../features/demo/presentation/demo_preview_page.dart';
 
-final profileRepositoryProvider = Provider<ProfileRepository?>((ref) {
-  final client = SupabaseConfig.client;
-  return client == null ? null : ProfileRepository(client);
-});
+// Profile provider lives in profile_providers.dart to avoid duplication.
 
 Future<String?> appRedirect({
   required String location,
