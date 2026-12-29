@@ -1,30 +1,61 @@
-import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../app/fitforge_theme.dart';
 import '../../../app/responsive.dart';
+import '../../../core/config/supabase_config.dart';
+import '../../biometrics/data/biometrics_repository.dart';
 import '../data/progress_repository.dart';
 
-class ProgressPage extends StatefulWidget {
-  const ProgressPage({super.key});
+class ProgressBundle {
+  const ProgressBundle({
+    required this.history,
+    required this.exerciseSets,
+    required this.biometrics,
+  });
 
-  @override
-  State<ProgressPage> createState() => _ProgressPageState();
+  final List<Map<String, dynamic>> history;
+  final List<Map<String, dynamic>> exerciseSets;
+  final List<Map<String, dynamic>> biometrics;
 }
 
-class _ProgressPageState extends State<ProgressPage> {
-  late final ProgressRepository _repository;
-  late Future<List<Map<String, dynamic>>> _historyFuture;
+final progressRepositoryProvider = Provider<ProgressRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : ProgressRepository(client);
+});
 
-  @override
-  void initState() {
-    super.initState();
-    _repository = ProgressRepository(Supabase.instance.client);
-    _historyFuture = _repository.getHistory();
+final biometricsProgressRepositoryProvider = Provider<BiometricsRepository?>((
+  ref,
+) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : BiometricsRepository(client);
+});
+
+final progressBundleProvider = FutureProvider<ProgressBundle>((ref) async {
+  final progressRepo = ref.watch(progressRepositoryProvider);
+  final bioRepo = ref.watch(biometricsProgressRepositoryProvider);
+  if (progressRepo == null || bioRepo == null) {
+    throw StateError('Supabase is not configured.');
   }
 
-  void _refresh() {
-    setState(() => _historyFuture = _repository.getHistory());
-  }
+  final results = await Future.wait([
+    progressRepo.getHistory(),
+    progressRepo.getExerciseProgress(),
+    bioRepo.getHistory(limit: 20),
+  ]);
+
+  return ProgressBundle(
+    history: results[0],
+    exerciseSets: results[1],
+    biometrics: results[2],
+  );
+});
+
+class ProgressPage extends ConsumerWidget {
+  const ProgressPage({super.key});
 
   String _formatDate(String? value) {
     if (value == null) return '-';
@@ -33,43 +64,81 @@ class _ProgressPageState extends State<ProgressPage> {
     return '${date.day}/${date.month}/${date.year}';
   }
 
+  String _formatDelta(double? delta, String unit) {
+    if (delta == null) return 'Baseline';
+    final sign = delta > 0 ? '+' : '';
+    return '$sign${delta.toStringAsFixed(1)} $unit';
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bundleAsync = ref.watch(progressBundleProvider);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Progress & insights')),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _historyFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
-              child: FilledButton.icon(
-                onPressed: _refresh,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            );
-          }
-
-          final history = snapshot.data ?? const <Map<String, dynamic>>[];
+      appBar: AppBar(
+        title: const Text('Progress & insights'),
+        actions: [
+          IconButton(
+            tooltip: 'Body metrics',
+            onPressed: () => context.push('/biometrics'),
+            icon: const Icon(Icons.monitor_weight_outlined),
+          ),
+        ],
+      ),
+      body: bundleAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: FilledButton.icon(
+            onPressed: () => ref.invalidate(progressBundleProvider),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+          ),
+        ),
+        data: (bundle) {
+          final history = bundle.history;
           final summary = ProgressSummary.fromHistory(history);
+          final adherence = ProgressSummary.adherenceFromHistory(history);
+          final highlights = ProgressSummary.exerciseHighlights(
+            bundle.exerciseSets,
+          );
+          final weightTrend = WeightTrendSummary.fromBiometrics(
+            bundle.biometrics,
+          );
 
-          if (history.isEmpty) {
+          if (history.isEmpty && weightTrend.points.isEmpty) {
             return RefreshIndicator(
-              onRefresh: () async => _refresh(),
+              onRefresh: () => ref.refresh(progressBundleProvider.future),
               child: FitForgePage(
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    SizedBox(height: 140),
-                    Icon(Icons.insights_outlined, size: 64),
-                    SizedBox(height: 16),
-                    Center(
+                  children: [
+                    const SizedBox(height: 100),
+                    const Icon(
+                      Icons.insights_outlined,
+                      size: 64,
+                      color: FitForgeColors.lime,
+                    ),
+                    const SizedBox(height: 16),
+                    const Center(
                       child: Text(
-                        'Complete your first workout to see progress.',
+                        'Complete a workout or log a body measurement to track progress.',
+                        textAlign: TextAlign.center,
                       ),
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        FilledButton(
+                          onPressed: () => context.push('/workouts'),
+                          child: const Text('Start workout'),
+                        ),
+                        const SizedBox(width: 12),
+                        OutlinedButton(
+                          onPressed: () => context.push('/biometrics'),
+                          child: const Text('Log weight'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -78,29 +147,29 @@ class _ProgressPageState extends State<ProgressPage> {
           }
 
           return RefreshIndicator(
-            onRefresh: () async => _refresh(),
+            onRefresh: () => ref.refresh(progressBundleProvider.future),
             child: FitForgePage(
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
                   const FitForgeSectionTitle(
                     title: 'Your progress',
-                    subtitle: 'A clear view of the work you have put in.',
+                    subtitle: 'Training consistency, volume, and body trends.',
                   ),
                   const SizedBox(height: 18),
                   Row(
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Sessions',
+                          label: 'Completed sessions',
                           value: '${summary.completedSessions}',
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _StatCard(
-                          label: 'Sets',
-                          value: '${summary.totalSets}',
+                          label: 'Last 7 days',
+                          value: '${adherence.sessionsLast7Days} sessions',
                         ),
                       ),
                     ],
@@ -110,7 +179,7 @@ class _ProgressPageState extends State<ProgressPage> {
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Volume',
+                          label: 'Total volume',
                           value:
                               '${summary.totalVolumeKg.toStringAsFixed(0)} kg',
                         ),
@@ -125,35 +194,97 @@ class _ProgressPageState extends State<ProgressPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Workout history',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  const SizedBox(height: 20),
+                  _BodyTrendCard(
+                    trend: weightTrend,
+                    deltaLabel: _formatDelta(weightTrend.previousDeltaKg, 'kg'),
+                    baselineLabel: _formatDelta(
+                      weightTrend.baselineDeltaKg,
+                      'kg',
+                    ),
+                    onAddMeasurement: () => context.push('/biometrics'),
                   ),
-                  const SizedBox(height: 8),
-                  ...history.map((session) {
-                    final plan = session['workout_plans'];
-                    final planName = plan is Map<String, dynamic>
-                        ? plan['name'] as String?
-                        : null;
-                    final sets = session['workout_log_sets'];
-                    final setCount = sets is List ? sets.length : 0;
-                    final completed = session['completed_at'] != null;
-                    return Card(
-                      child: ListTile(
-                        leading: Icon(
-                          completed ? Icons.check_circle : Icons.timelapse,
+                  const SizedBox(height: 16),
+                  _VolumeTrendCard(
+                    volumes: adherence.sessionVolumesKg,
+                    latestDeltaLabel: _formatDelta(
+                      adherence.latestVolumeDeltaKg,
+                      'kg',
+                    ),
+                  ),
+                  if (highlights.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const FitForgeSectionTitle(
+                      title: 'Exercise highlights',
+                      subtitle: 'Top recorded weight and estimated 1RM.',
+                    ),
+                    const SizedBox(height: 12),
+                    ...highlights
+                        .take(5)
+                        .map(
+                          (item) => Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: ListTile(
+                              title: Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'Best ${item.bestWeightKg.toStringAsFixed(1)} kg • ${item.totalSets} sets',
+                              ),
+                              trailing: Text(
+                                'Est. 1RM ${item.bestEstimated1RmKg.toStringAsFixed(1)} kg',
+                                style: const TextStyle(
+                                  color: FitForgeColors.lime,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        title: Text(planName ?? 'Workout session'),
-                        subtitle: Text(
-                          '${_formatDate(session['started_at'] as String?)} • $setCount sets',
-                        ),
-                        trailing: completed
-                            ? const Text('Done')
-                            : const Text('Open'),
+                  ],
+                  const SizedBox(height: 24),
+                  const FitForgeSectionTitle(
+                    title: 'Workout history',
+                    subtitle: 'Recent training sessions.',
+                  ),
+                  const SizedBox(height: 10),
+                  if (history.isEmpty)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(18),
+                        child: Text('No workout sessions logged yet.'),
                       ),
-                    );
-                  }),
+                    )
+                  else
+                    ...history.map((session) {
+                      final plan = session['workout_plans'];
+                      final planName = plan is Map<String, dynamic>
+                          ? plan['name'] as String?
+                          : null;
+                      final sets = session['workout_log_sets'];
+                      final setCount = sets is List ? sets.length : 0;
+                      final volume = ProgressSummary.sessionVolume(session);
+                      final completed = session['completed_at'] != null;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        child: ListTile(
+                          leading: Icon(
+                            completed ? Icons.check_circle : Icons.timelapse,
+                            color: completed
+                                ? FitForgeColors.mint
+                                : FitForgeColors.lime,
+                          ),
+                          title: Text(planName ?? 'Workout session'),
+                          subtitle: Text(
+                            '${_formatDate(session['started_at'] as String?)} • $setCount sets • ${volume.toStringAsFixed(0)} kg',
+                          ),
+                          trailing: Text(completed ? 'Done' : 'Open'),
+                        ),
+                      );
+                    }),
                 ],
               ),
             ),
@@ -162,6 +293,209 @@ class _ProgressPageState extends State<ProgressPage> {
       ),
     );
   }
+}
+
+class _BodyTrendCard extends StatelessWidget {
+  const _BodyTrendCard({
+    required this.trend,
+    required this.deltaLabel,
+    required this.baselineLabel,
+    required this.onAddMeasurement,
+  });
+
+  final WeightTrendSummary trend;
+  final String deltaLabel;
+  final String baselineLabel;
+  final VoidCallback onAddMeasurement;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Body weight trend',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onAddMeasurement,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Log'),
+                ),
+              ],
+            ),
+            if (trend.points.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No body measurements recorded yet.',
+                  style: TextStyle(color: FitForgeColors.muted),
+                ),
+              )
+            else ...[
+              Row(
+                children: [
+                  Text(
+                    '${trend.latestWeightKg!.toStringAsFixed(1)} kg',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Chip(label: Text('Prev: $deltaLabel')),
+                  const SizedBox(width: 8),
+                  Chip(label: Text('Start: $baselineLabel')),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 90,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _LineTrendPainter(
+                    values: trend.points.map((p) => p.weightKg).toList(),
+                    color: FitForgeColors.lime,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VolumeTrendCard extends StatelessWidget {
+  const _VolumeTrendCard({
+    required this.volumes,
+    required this.latestDeltaLabel,
+  });
+
+  final List<double> volumes;
+  final String latestDeltaLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Session volume trend',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  'Last change: $latestDeltaLabel',
+                  style: const TextStyle(color: FitForgeColors.muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (volumes.isEmpty)
+              const Text(
+                'Complete workouts to see session volume bars.',
+                style: TextStyle(color: FitForgeColors.muted),
+              )
+            else
+              SizedBox(height: 84, child: _VolumeBarRow(volumes: volumes)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VolumeBarRow extends StatelessWidget {
+  const _VolumeBarRow({required this.volumes});
+  final List<double> volumes;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxValue = volumes.fold<double>(1, math.max);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: volumes.map((v) {
+        final fraction = (v / maxValue).clamp(0.12, 1.0);
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: FractionallySizedBox(
+              heightFactor: fraction,
+              alignment: Alignment.bottomCenter,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: FitForgeColors.mint,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+}
+
+class _LineTrendPainter extends CustomPainter {
+  const _LineTrendPainter({required this.values, required this.color});
+
+  final List<double> values;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+    final linePaint = Paint()
+      ..color = color
+      ..strokeWidth = 3
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final dotPaint = Paint()..color = color;
+
+    if (values.length == 1) {
+      final center = Offset(size.width / 2, size.height / 2);
+      canvas.drawCircle(center, 5, dotPaint);
+      return;
+    }
+
+    final minVal = values.reduce(math.min);
+    final maxVal = values.reduce(math.max);
+    final span = (maxVal - minVal).abs() < 0.01 ? 1.0 : maxVal - minVal;
+
+    final path = Path();
+    for (var i = 0; i < values.length; i++) {
+      final x = (i / (values.length - 1)) * (size.width - 12) + 6;
+      final normalized = (values[i] - minVal) / span;
+      final y = size.height - 10 - normalized * (size.height - 20);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+      canvas.drawCircle(Offset(x, y), 4, dotPaint);
+    }
+    canvas.drawPath(path, linePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LineTrendPainter oldDelegate) =>
+      oldDelegate.values != values || oldDelegate.color != color;
 }
 
 class _StatCard extends StatelessWidget {
