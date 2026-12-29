@@ -1,18 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/fitforge_theme.dart';
 import '../../../app/responsive.dart';
+import '../../../core/config/supabase_config.dart';
 import '../data/workout_repository.dart';
 
-final workoutRepositoryProvider = Provider<WorkoutRepository>(
-  (ref) => WorkoutRepository(Supabase.instance.client),
-);
+final workoutRepositoryProvider = Provider<WorkoutRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : WorkoutRepository(client);
+});
 
 final workoutPlansProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
 ) async {
-  final repo = ref.read(workoutRepositoryProvider);
+  final repo = ref.watch(workoutRepositoryProvider);
+  if (repo == null) throw StateError('Supabase is not configured.');
   var plans = await repo.getPlans();
   if (plans.isEmpty) {
     await repo.ensureStarterPlan();
@@ -21,14 +27,125 @@ final workoutPlansProvider = FutureProvider<List<Map<String, dynamic>>>((
   return plans;
 });
 
+final recentWorkoutSessionsProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+      final repo = ref.watch(workoutRepositoryProvider);
+      if (repo == null) return const [];
+      return repo.getRecentSessions();
+    });
+
 class WorkoutsPage extends ConsumerWidget {
   const WorkoutsPage({super.key});
+
+  Future<void> _createOrEditPlan(
+    BuildContext context,
+    WidgetRef ref, {
+    Map<String, dynamic>? existing,
+  }) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final result = await showDialog<_PlanFormResult>(
+      context: context,
+      builder: (_) => _PlanDialog(existing: existing),
+    );
+    if (result == null) return;
+
+    try {
+      if (existing == null) {
+        await repo.createPlan(
+          name: result.name,
+          description: result.description,
+          goal: result.goal,
+          daysPerWeek: result.daysPerWeek,
+        );
+      } else {
+        await repo.updatePlan(
+          planId: existing['id'] as String,
+          name: result.name,
+          description: result.description,
+          goal: result.goal,
+          daysPerWeek: result.daysPerWeek,
+        );
+      }
+      ref.invalidate(workoutPlansProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save plan: $error')));
+      }
+    }
+  }
+
+  Future<void> _deletePlan(
+    BuildContext context,
+    WidgetRef ref,
+    String planId,
+    String name,
+  ) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete workout plan?'),
+        content: Text('Delete "$name" and its scheduled days?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await repo.deletePlan(planId);
+      ref.invalidate(workoutPlansProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete plan: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteSession(
+    BuildContext context,
+    WidgetRef ref,
+    String sessionId,
+  ) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      await repo.deleteSession(sessionId);
+      ref.invalidate(recentWorkoutSessionsProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete session: $error')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(workoutPlansProvider);
+    final recentSessions = ref.watch(recentWorkoutSessionsProvider);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Training')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _createOrEditPlan(context, ref),
+        icon: const Icon(Icons.add),
+        label: const Text('New plan'),
+      ),
       body: plans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
@@ -37,49 +154,149 @@ class WorkoutsPage extends ConsumerWidget {
             child: const Text('Retry'),
           ),
         ),
-        data: (items) => FitForgePage(
-          child: ListView(
-            shrinkWrap: true,
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              const FitForgeSectionTitle(
-                title: 'Your training plans',
-                subtitle: 'Build consistency with a plan that fits your week.',
-              ),
-              const SizedBox(height: 18),
-              ...items.map(
-                (plan) => Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 8,
-                    ),
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFF2C3B18),
-                      child: Icon(Icons.fitness_center_rounded),
-                    ),
-                    title: Text(
-                      '${plan['name']}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      '${plan['days_per_week'] ?? 0} days/week • ${plan['description'] ?? ''}',
-                    ),
-                    trailing: const Icon(Icons.arrow_forward_rounded),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => WorkoutPlanPage(
-                          planId: plan['id'] as String,
-                          planName: plan['name'] as String,
+        data: (items) => RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(workoutPlansProvider);
+            ref.invalidate(recentWorkoutSessionsProvider);
+            await ref.read(workoutPlansProvider.future);
+          },
+          child: FitForgePage(
+            child: ListView(
+              shrinkWrap: true,
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const FitForgeSectionTitle(
+                  title: 'Your training plans',
+                  subtitle:
+                      'Build consistency with a plan that fits your week.',
+                ),
+                const SizedBox(height: 18),
+                ...items.map(
+                  (plan) => Card(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      leading: const CircleAvatar(
+                        backgroundColor: Color(0xFF2C3B18),
+                        child: Icon(Icons.fitness_center_rounded),
+                      ),
+                      title: Text(
+                        '${plan['name']}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${plan['days_per_week'] ?? 0} days/week • ${plan['description'] ?? ''}',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PopupMenuButton<String>(
+                            tooltip: 'Plan actions',
+                            onSelected: (action) {
+                              if (action == 'edit') {
+                                _createOrEditPlan(context, ref, existing: plan);
+                              } else if (action == 'delete') {
+                                _deletePlan(
+                                  context,
+                                  ref,
+                                  plan['id'] as String,
+                                  '${plan['name']}',
+                                );
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(value: 'edit', child: Text('Edit')),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Delete'),
+                              ),
+                            ],
+                          ),
+                          const Icon(Icons.arrow_forward_rounded),
+                        ],
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => WorkoutPlanPage(
+                            planId: plan['id'] as String,
+                            planName: plan['name'] as String,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 24),
+                const FitForgeSectionTitle(
+                  title: 'Recent sessions',
+                  subtitle: 'Your latest training logs.',
+                ),
+                const SizedBox(height: 12),
+                recentSessions.when(
+                  loading: () => const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (_, _) => const SizedBox.shrink(),
+                  data: (sessions) {
+                    if (sessions.isEmpty) {
+                      return const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(18),
+                          child: Text('No workout sessions recorded yet.'),
+                        ),
+                      );
+                    }
+                    return Column(
+                      children: sessions.map((session) {
+                        final plan = session['workout_plans'];
+                        final planName = plan is Map<String, dynamic>
+                            ? plan['name'] as String?
+                            : null;
+                        final completed = session['completed_at'] != null;
+                        final date = DateTime.tryParse(
+                          '${session['started_at']}',
+                        )?.toLocal();
+                        final dateLabel = date == null
+                            ? ''
+                            : '${date.day}/${date.month}/${date.year}';
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: ListTile(
+                            leading: Icon(
+                              completed
+                                  ? Icons.check_circle_outline
+                                  : Icons.timelapse_rounded,
+                              color: completed
+                                  ? FitForgeColors.mint
+                                  : FitForgeColors.lime,
+                            ),
+                            title: Text(planName ?? 'Workout session'),
+                            subtitle: Text(
+                              '$dateLabel • ${completed ? 'Completed' : 'In progress'}',
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Delete session',
+                              onPressed: () => _deleteSession(
+                                context,
+                                ref,
+                                session['id'] as String,
+                              ),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    );
+                  },
+                ),
+                const SizedBox(height: 72),
+              ],
+            ),
           ),
         ),
       ),
@@ -87,7 +304,7 @@ class WorkoutsPage extends ConsumerWidget {
   }
 }
 
-class WorkoutPlanPage extends ConsumerWidget {
+class WorkoutPlanPage extends ConsumerStatefulWidget {
   const WorkoutPlanPage({
     super.key,
     required this.planId,
@@ -97,59 +314,166 @@ class WorkoutPlanPage extends ConsumerWidget {
   final String planName;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final future = ref.read(workoutRepositoryProvider).getPlanDays(planId);
+  ConsumerState<WorkoutPlanPage> createState() => _WorkoutPlanPageState();
+}
+
+class _WorkoutPlanPageState extends ConsumerState<WorkoutPlanPage> {
+  late Future<List<Map<String, dynamic>>> _daysFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final repo = ref.read(workoutRepositoryProvider);
+    _daysFuture = repo == null
+        ? Future.value(const [])
+        : repo.getPlanDays(widget.planId);
+  }
+
+  void _refresh() => setState(_load);
+
+  Future<void> _addDay(List<Map<String, dynamic>> currentDays) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final usedNumbers = currentDays
+        .map((d) => (d['day_number'] as num?)?.toInt())
+        .whereType<int>()
+        .toSet();
+    final nextDay = List.generate(
+      7,
+      (i) => i + 1,
+    ).firstWhere((n) => !usedNumbers.contains(n), orElse: () => 1);
+
+    final result = await showDialog<_DayFormResult>(
+      context: context,
+      builder: (_) => _DayDialog(initialDayNumber: nextDay),
+    );
+    if (result == null) return;
+    try {
+      await repo.addPlanDay(
+        planId: widget.planId,
+        dayNumber: result.dayNumber,
+        title: result.title,
+        notes: result.notes,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not add day: $error')));
+      }
+    }
+  }
+
+  Future<void> _deleteDay(String dayId) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      await repo.deletePlanDay(dayId);
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not delete day: $error')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(planName)),
+      appBar: AppBar(title: Text(widget.planName)),
       body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: future,
+        future: _daysFuture,
         builder: (_, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return const Center(child: Text('Could not load workout days.'));
+            return Center(
+              child: FilledButton(
+                onPressed: _refresh,
+                child: const Text('Retry'),
+              ),
+            );
           }
           final days = snapshot.data ?? const [];
           return FitForgePage(
             child: ListView(
               shrinkWrap: true,
               children: [
-                const FitForgeSectionTitle(
-                  title: 'Plan schedule',
-                  subtitle: 'Choose a session to see the exercises.',
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: FitForgeSectionTitle(
+                        title: 'Plan schedule',
+                        subtitle: 'Choose a session or add a training day.',
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: days.length >= 7 ? null : () => _addDay(days),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add day'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 18),
-                ...days.map(
-                  (day) => Card(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 8,
+                if (days.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'No training days yet. Add a day to start building this plan.',
                       ),
-                      leading: CircleAvatar(
-                        child: Text('${day['day_number']}'),
-                      ),
-                      title: Text(
-                        '${day['title']}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text('${day['notes'] ?? ''}'),
-                      trailing: const Icon(Icons.arrow_forward_rounded),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => WorkoutDayPage(
-                            dayId: day['id'] as String,
-                            dayTitle: day['title'] as String,
-                            planId: planId,
+                    ),
+                  )
+                else
+                  ...days.map(
+                    (day) => Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 8,
+                        ),
+                        leading: CircleAvatar(
+                          child: Text('${day['day_number']}'),
+                        ),
+                        title: Text(
+                          '${day['title']}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text('${day['notes'] ?? ''}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Delete day',
+                              onPressed: () => _deleteDay(day['id'] as String),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                            const Icon(Icons.arrow_forward_rounded),
+                          ],
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => WorkoutDayPage(
+                              dayId: day['id'] as String,
+                              dayTitle: day['title'] as String,
+                              planId: widget.planId,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           );
@@ -159,7 +483,7 @@ class WorkoutPlanPage extends ConsumerWidget {
   }
 }
 
-class WorkoutDayPage extends ConsumerWidget {
+class WorkoutDayPage extends ConsumerStatefulWidget {
   const WorkoutDayPage({
     super.key,
     required this.dayId,
@@ -171,58 +495,176 @@ class WorkoutDayPage extends ConsumerWidget {
   final String planId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkoutDayPage> createState() => _WorkoutDayPageState();
+}
+
+class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
+  late Future<List<Map<String, dynamic>>> _exercisesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final repo = ref.read(workoutRepositoryProvider);
+    _exercisesFuture = repo == null
+        ? Future.value(const [])
+        : repo.getDayExercises(widget.dayId);
+  }
+
+  void _refresh() => setState(_load);
+
+  Future<void> _addExercise(List<Map<String, dynamic>> existing) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final catalog = await repo.getExerciseCatalog();
+      if (!mounted) return;
+      final nextOrder = existing.isEmpty
+          ? 1
+          : existing
+                    .map((e) => (e['sort_order'] as num?)?.toInt() ?? 0)
+                    .reduce((a, b) => a > b ? a : b) +
+                1;
+
+      final result = await showDialog<_DayExerciseFormResult>(
+        context: context,
+        builder: (_) => _AddExerciseDialog(catalog: catalog),
+      );
+      if (result == null) return;
+
+      await repo.addExerciseToDay(
+        planDayId: widget.dayId,
+        exerciseId: result.exerciseId,
+        sortOrder: nextOrder,
+        sets: result.sets,
+        repsMin: result.repsMin,
+        repsMax: result.repsMax,
+        restSeconds: result.restSeconds,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add exercise: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeExercise(String planExerciseId) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      await repo.removeExerciseFromDay(planExerciseId);
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not remove exercise: $error')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(dayTitle)),
+      appBar: AppBar(title: Text(widget.dayTitle)),
       body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: ref.read(workoutRepositoryProvider).getDayExercises(dayId),
+        future: _exercisesFuture,
         builder: (_, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return const Center(child: Text('Could not load exercises.'));
+            return Center(
+              child: FilledButton(
+                onPressed: _refresh,
+                child: const Text('Retry'),
+              ),
+            );
           }
           final exercises = snapshot.data ?? const [];
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              ...exercises.map((item) {
-                final exercise =
-                    item['exercises'] as Map<String, dynamic>? ?? {};
-                return Card(
-                  child: ListTile(
-                    title: Text('${exercise['name'] ?? 'Exercise'}'),
-                    subtitle: Text(
-                      '${item['sets'] ?? 0} sets • ${item['reps_min'] ?? '-'}-${item['reps_max'] ?? '-'} reps • ${item['rest_seconds'] ?? 0}s rest',
+          return FitForgePage(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: FitForgeSectionTitle(
+                        title: 'Exercises',
+                        subtitle: 'Customize movements or start your session.',
+                      ),
                     ),
-                  ),
-                );
-              }),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: exercises.isEmpty
-                    ? null
-                    : () async {
-                        final sessionId = await ref
-                            .read(workoutRepositoryProvider)
-                            .startSession(planId: planId);
-                        if (!context.mounted) return;
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => WorkoutSessionPage(
-                              sessionId: sessionId,
-                              dayTitle: dayTitle,
-                              exercises: exercises,
+                    OutlinedButton.icon(
+                      onPressed: () => _addExercise(exercises),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add exercise'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (exercises.isEmpty)
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'No exercises in this day yet. Add one from the catalog.',
+                      ),
+                    ),
+                  )
+                else
+                  ...exercises.map((item) {
+                    final exercise =
+                        item['exercises'] as Map<String, dynamic>? ?? {};
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        title: Text('${exercise['name'] ?? 'Exercise'}'),
+                        subtitle: Text(
+                          '${item['sets'] ?? 0} sets • ${item['reps_min'] ?? '-'}-${item['reps_max'] ?? '-'} reps • ${item['rest_seconds'] ?? 0}s rest',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove exercise',
+                          onPressed: () =>
+                              _removeExercise(item['id'] as String),
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ),
+                    );
+                  }),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: exercises.isEmpty
+                      ? null
+                      : () async {
+                          final repo = ref.read(workoutRepositoryProvider);
+                          if (repo == null) return;
+                          final sessionId = await repo.startSession(
+                            planId: widget.planId,
+                          );
+                          if (!context.mounted) return;
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => WorkoutSessionPage(
+                                sessionId: sessionId,
+                                dayTitle: widget.dayTitle,
+                                exercises: exercises,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start workout'),
-              ),
-            ],
+                          );
+                        },
+                  icon: const Icon(Icons.play_arrow),
+                  label: const Text('Start workout'),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -245,9 +687,33 @@ class WorkoutSessionPage extends ConsumerStatefulWidget {
   ConsumerState<WorkoutSessionPage> createState() => _WorkoutSessionPageState();
 }
 
+class _SetFieldGroup {
+  _SetFieldGroup()
+    : weight = TextEditingController(),
+      reps = TextEditingController(),
+      rir = TextEditingController();
+
+  final TextEditingController weight;
+  final TextEditingController reps;
+  final TextEditingController rir;
+  bool done = false;
+
+  void dispose() {
+    weight.dispose();
+    reps.dispose();
+    rir.dispose();
+  }
+}
+
 class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
-  final Map<String, List<Map<String, TextEditingController>>> _fields = {};
+  final Map<String, List<_SetFieldGroup>> _fields = {};
+  final _notesController = TextEditingController();
   bool _saving = false;
+
+  Timer? _restTimer;
+  int _restRemainingSeconds = 0;
+  int _restTargetSeconds = 90;
+  bool _restRunning = false;
 
   @override
   void initState() {
@@ -255,41 +721,130 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     for (final item in widget.exercises) {
       final id = item['exercise_id'] as String;
       final count = (item['sets'] as num?)?.toInt() ?? 1;
-      _fields[id] = List.generate(
-        count,
-        (_) => {
-          'weight': TextEditingController(),
-          'reps': TextEditingController(),
-          'rir': TextEditingController(),
-        },
-      );
+      _fields[id] = List.generate(count, (_) => _SetFieldGroup());
     }
   }
 
   @override
   void dispose() {
+    _restTimer?.cancel();
+    _notesController.dispose();
     for (final sets in _fields.values) {
       for (final set in sets) {
-        for (final controller in set.values) {
-          controller.dispose();
-        }
+        set.dispose();
       }
     }
     super.dispose();
   }
 
+  void _startRestTimer(int seconds) {
+    _restTimer?.cancel();
+    if (seconds <= 0) return;
+    setState(() {
+      _restTargetSeconds = seconds;
+      _restRemainingSeconds = seconds;
+      _restRunning = true;
+    });
+    _restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_restRemainingSeconds <= 1) {
+        timer.cancel();
+        setState(() {
+          _restRemainingSeconds = 0;
+          _restRunning = false;
+        });
+      } else {
+        setState(() => _restRemainingSeconds--);
+      }
+    });
+  }
+
+  void _stopRestTimer() {
+    _restTimer?.cancel();
+    setState(() {
+      _restRunning = false;
+      _restRemainingSeconds = 0;
+    });
+  }
+
+  void _addSet(String exerciseId) {
+    setState(() {
+      _fields.putIfAbsent(exerciseId, () => []).add(_SetFieldGroup());
+    });
+  }
+
   Future<void> _complete() async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Supabase is not configured.')),
+      );
+      return;
+    }
+
+    var loggedCount = 0;
+    for (final item in widget.exercises) {
+      final id = item['exercise_id'] as String;
+      final sets = _fields[id] ?? const [];
+      for (var i = 0; i < sets.length; i++) {
+        final set = sets[i];
+        final rawReps = set.reps.text.trim();
+        final rawWeight = set.weight.text.trim();
+        final rawRir = set.rir.text.trim();
+        if (rawReps.isEmpty && rawWeight.isEmpty && rawRir.isEmpty) continue;
+
+        final reps = rawReps.isEmpty ? null : int.tryParse(rawReps);
+        final weight = rawWeight.isEmpty ? null : double.tryParse(rawWeight);
+        final rir = rawRir.isEmpty ? null : double.tryParse(rawRir);
+        if ((rawReps.isNotEmpty && reps == null) ||
+            (rawWeight.isNotEmpty && weight == null) ||
+            (rawRir.isNotEmpty && rir == null)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Enter valid numbers for all filled set fields.'),
+            ),
+          );
+          return;
+        }
+        try {
+          WorkoutValidator.validateSetInput(
+            setNumber: i + 1,
+            reps: reps,
+            weightKg: weight,
+            rir: rir,
+          );
+        } catch (error) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$error')));
+          return;
+        }
+        loggedCount++;
+      }
+    }
+
+    if (loggedCount == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Log at least one set before completing the workout.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     try {
-      final repo = ref.read(workoutRepositoryProvider);
       for (final item in widget.exercises) {
         final id = item['exercise_id'] as String;
         final sets = _fields[id] ?? const [];
         for (var i = 0; i < sets.length; i++) {
           final set = sets[i];
-          final reps = int.tryParse(set['reps']!.text);
-          final weight = double.tryParse(set['weight']!.text);
-          final rir = double.tryParse(set['rir']!.text);
+          final reps = int.tryParse(set.reps.text.trim());
+          final weight = double.tryParse(set.weight.text.trim());
+          final rir = double.tryParse(set.rir.text.trim());
           if (reps == null && weight == null && rir == null) continue;
           await repo.logSet(
             workoutLogId: widget.sessionId,
@@ -301,8 +856,18 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
           );
         }
       }
-      await repo.completeSession(widget.sessionId);
-      if (mounted) Navigator.popUntil(context, (route) => route.isFirst);
+      await repo.completeSession(
+        widget.sessionId,
+        notes: _notesController.text,
+      );
+      ref.invalidate(recentWorkoutSessionsProvider);
+      if (!mounted) return;
+      final router = GoRouter.maybeOf(context);
+      if (router != null) {
+        router.go('/progress');
+      } else {
+        Navigator.of(context).pop();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -318,82 +883,616 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.dayTitle)),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          ...widget.exercises.map((item) {
-            final exercise = item['exercises'] as Map<String, dynamic>? ?? {};
-            final sets = _fields[item['exercise_id'] as String] ?? const [];
-            return Card(
-              margin: const EdgeInsets.only(bottom: 16),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${exercise['name']}',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ...sets.asMap().entries.map((entry) {
-                      final f = entry.value;
-                      return Row(
+      body: FitForgePage(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            RestTimerCard(
+              remainingSeconds: _restRemainingSeconds,
+              targetSeconds: _restTargetSeconds,
+              running: _restRunning,
+              onStart: _startRestTimer,
+              onStop: _stopRestTimer,
+            ),
+            const SizedBox(height: 16),
+            ...widget.exercises.map((item) {
+              final exercise = item['exercises'] as Map<String, dynamic>? ?? {};
+              final exerciseId = item['exercise_id'] as String;
+              final sets = _fields[exerciseId] ?? const [];
+              final restSeconds = (item['rest_seconds'] as num?)?.toInt() ?? 90;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          SizedBox(width: 28, child: Text('${entry.key + 1}')),
                           Expanded(
-                            child: TextField(
-                              controller: f['weight'],
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              decoration: const InputDecoration(
-                                labelText: 'kg',
-                              ),
+                            child: Text(
+                              '${exercise['name'] ?? 'Exercise'}',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: f['reps'],
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'reps',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: f['rir'],
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              decoration: const InputDecoration(
-                                labelText: 'RIR',
-                              ),
-                            ),
+                          TextButton.icon(
+                            onPressed: () => _startRestTimer(restSeconds),
+                            icon: const Icon(Icons.timer_outlined, size: 18),
+                            label: Text('${restSeconds}s'),
                           ),
                         ],
-                      );
-                    }),
+                      ),
+                      const SizedBox(height: 10),
+                      ...sets.asMap().entries.map((entry) {
+                        final f = entry.value;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 24,
+                                child: Text('${entry.key + 1}'),
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: f.weight,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'kg',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: f.reps,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'reps',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: f.rir,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'RIR',
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Mark set complete & start rest',
+                                onPressed: () {
+                                  setState(() => f.done = !f.done);
+                                  if (f.done) _startRestTimer(restSeconds);
+                                },
+                                icon: Icon(
+                                  f.done
+                                      ? Icons.check_circle
+                                      : Icons.radio_button_unchecked,
+                                  color: f.done
+                                      ? FitForgeColors.lime
+                                      : FitForgeColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: () => _addSet(exerciseId),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add set'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            TextField(
+              controller: _notesController,
+              decoration: const InputDecoration(
+                labelText: 'Session notes (optional)',
+              ),
+              maxLines: 2,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _saving ? null : _complete,
+              child: _saving
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Complete workout'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class RestTimerCard extends StatelessWidget {
+  const RestTimerCard({
+    super.key,
+    required this.remainingSeconds,
+    required this.targetSeconds,
+    required this.running,
+    required this.onStart,
+    required this.onStop,
+  });
+
+  final int remainingSeconds;
+  final int targetSeconds;
+  final bool running;
+  final ValueChanged<int> onStart;
+  final VoidCallback onStop;
+
+  String _format(int total) {
+    final minutes = (total ~/ 60).toString().padLeft(2, '0');
+    final seconds = (total % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = targetSeconds > 0 && running
+        ? (remainingSeconds / targetSeconds).clamp(0.0, 1.0)
+        : 0.0;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.timer_rounded, color: FitForgeColors.lime),
+                    const SizedBox(width: 8),
+                    Text(
+                      running
+                          ? 'Rest: ${_format(remainingSeconds)}'
+                          : 'Rest timer',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ],
                 ),
+                if (running)
+                  TextButton(onPressed: onStop, child: const Text('Stop')),
+              ],
+            ),
+            if (running) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: progress),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [60, 90, 120, 180]
+                  .map(
+                    (seconds) => OutlinedButton(
+                      onPressed: () => onStart(seconds),
+                      child: Text('${seconds}s'),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanFormResult {
+  const _PlanFormResult({
+    required this.name,
+    required this.description,
+    required this.goal,
+    required this.daysPerWeek,
+  });
+
+  final String name;
+  final String description;
+  final String goal;
+  final int daysPerWeek;
+}
+
+class _PlanDialog extends StatefulWidget {
+  const _PlanDialog({this.existing});
+  final Map<String, dynamic>? existing;
+
+  @override
+  State<_PlanDialog> createState() => _PlanDialogState();
+}
+
+class _PlanDialogState extends State<_PlanDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+  late String _goal;
+  late int _daysPerWeek;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(
+      text: widget.existing?['name'] as String? ?? '',
+    );
+    _description = TextEditingController(
+      text: widget.existing?['description'] as String? ?? '',
+    );
+    _goal = widget.existing?['goal'] as String? ?? 'muscle_gain';
+    _daysPerWeek = (widget.existing?['days_per_week'] as num?)?.toInt() ?? 3;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        widget.existing == null ? 'New workout plan' : 'Edit workout plan',
+      ),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Plan name'),
+                validator: WorkoutValidator.validatePlanName,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _description,
+                decoration: const InputDecoration(
+                  labelText: 'Description (optional)',
+                ),
+                maxLines: 2,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _goal,
+                decoration: const InputDecoration(labelText: 'Goal'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'muscle_gain',
+                    child: Text('Build muscle'),
+                  ),
+                  DropdownMenuItem(value: 'fat_loss', child: Text('Lose fat')),
+                  DropdownMenuItem(
+                    value: 'recomposition',
+                    child: Text('Recomposition'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'maintenance',
+                    child: Text('Maintain'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'performance',
+                    child: Text('Performance'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _goal = v!),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: _daysPerWeek,
+                decoration: const InputDecoration(labelText: 'Days per week'),
+                items: List.generate(7, (i) => i + 1)
+                    .map(
+                      (d) => DropdownMenuItem(value: d, child: Text('$d days')),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => _daysPerWeek = v!),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              _PlanFormResult(
+                name: _name.text,
+                description: _description.text,
+                goal: _goal,
+                daysPerWeek: _daysPerWeek,
               ),
             );
-          }),
-          FilledButton(
-            onPressed: _saving ? null : _complete,
-            child: _saving
-                ? const CircularProgressIndicator()
-                : const Text('Complete workout'),
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DayFormResult {
+  const _DayFormResult({
+    required this.dayNumber,
+    required this.title,
+    required this.notes,
+  });
+  final int dayNumber;
+  final String title;
+  final String notes;
+}
+
+class _DayDialog extends StatefulWidget {
+  const _DayDialog({required this.initialDayNumber});
+  final int initialDayNumber;
+
+  @override
+  State<_DayDialog> createState() => _DayDialogState();
+}
+
+class _DayDialogState extends State<_DayDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _notes = TextEditingController();
+  late int _dayNumber;
+
+  @override
+  void initState() {
+    super.initState();
+    _dayNumber = widget.initialDayNumber;
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add training day'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: _dayNumber,
+                decoration: const InputDecoration(labelText: 'Day number'),
+                items: List.generate(7, (i) => i + 1)
+                    .map(
+                      (d) => DropdownMenuItem(value: d, child: Text('Day $d')),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => _dayNumber = v!),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _title,
+                decoration: const InputDecoration(labelText: 'Title'),
+                validator: WorkoutValidator.validateDayTitle,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _notes,
+                decoration: const InputDecoration(
+                  labelText: 'Notes (optional)',
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              _DayFormResult(
+                dayNumber: _dayNumber,
+                title: _title.text,
+                notes: _notes.text,
+              ),
+            );
+          },
+          child: const Text('Add'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DayExerciseFormResult {
+  const _DayExerciseFormResult({
+    required this.exerciseId,
+    required this.sets,
+    required this.repsMin,
+    required this.repsMax,
+    required this.restSeconds,
+  });
+
+  final String exerciseId;
+  final int sets;
+  final int repsMin;
+  final int repsMax;
+  final int restSeconds;
+}
+
+class _AddExerciseDialog extends StatefulWidget {
+  const _AddExerciseDialog({required this.catalog});
+  final List<Map<String, dynamic>> catalog;
+
+  @override
+  State<_AddExerciseDialog> createState() => _AddExerciseDialogState();
+}
+
+class _AddExerciseDialogState extends State<_AddExerciseDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _sets = TextEditingController(text: '3');
+  final _repsMin = TextEditingController(text: '8');
+  final _repsMax = TextEditingController(text: '12');
+  final _rest = TextEditingController(text: '90');
+  String? _exerciseId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.catalog.isNotEmpty) {
+      _exerciseId = widget.catalog.first['id'] as String?;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_sets, _repsMin, _repsMax, _rest]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add exercise'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: _exerciseId,
+                decoration: const InputDecoration(labelText: 'Exercise'),
+                items: widget.catalog
+                    .map(
+                      (ex) => DropdownMenuItem(
+                        value: ex['id'] as String,
+                        child: Text('${ex['name']}'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) => setState(() => _exerciseId = v),
+                validator: (v) => v == null ? 'Select an exercise' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _sets,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Sets'),
+                validator: (v) {
+                  final n = int.tryParse(v ?? '');
+                  return n == null || n < 1 || n > 20 ? 'Enter 1–20' : null;
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _repsMin,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Min reps'),
+                      validator: (v) {
+                        final n = int.tryParse(v ?? '');
+                        return n == null || n < 1 ? 'Invalid' : null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _repsMax,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Max reps'),
+                      validator: (v) {
+                        final max = int.tryParse(v ?? '');
+                        final min = int.tryParse(_repsMin.text);
+                        return max == null || (min != null && max < min)
+                            ? 'Invalid'
+                            : null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _rest,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Rest (seconds)'),
+                validator: (v) {
+                  final n = int.tryParse(v ?? '');
+                  return n == null || n < 0 || n > 600 ? 'Enter 0–600' : null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate() || _exerciseId == null) {
+              return;
+            }
+            Navigator.pop(
+              context,
+              _DayExerciseFormResult(
+                exerciseId: _exerciseId!,
+                sets: int.parse(_sets.text),
+                repsMin: int.parse(_repsMin.text),
+                repsMax: int.parse(_repsMax.text),
+                restSeconds: int.parse(_rest.text),
+              ),
+            );
+          },
+          child: const Text('Add'),
+        ),
+      ],
     );
   }
 }
