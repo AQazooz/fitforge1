@@ -35,24 +35,24 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
   void _runSearch() => setState(() => _results = _catalog.search(_search.text));
 
   Future<void> _addFood(Map<String, dynamic> food) async {
-    final servings = await showDialog<double>(
+    final selection = await showDialog<({double servings, String mealType})>(
       context: context,
       builder: (_) => const _ServingDialog(),
     );
-    if (servings == null || servings <= 0) return;
+    if (selection == null || selection.servings <= 0) return;
 
     try {
-      final factor = servings;
+      final factor = selection.servings;
       await _nutrition.addFood(
         consumedAt: DateTime.now(),
         foodName:
-            '${food['name']} (${servings.toStringAsFixed(servings.truncateToDouble() == servings ? 0 : 1)} serving)',
-        mealType: 'Meal',
+            '${food['name']} (${factor.toStringAsFixed(factor.truncateToDouble() == factor ? 0 : 1)} serving)',
+        mealType: selection.mealType,
         calories: ((food['calories'] as num).toDouble() * factor).round(),
         proteinG: (food['protein_g'] as num).toDouble() * factor,
         carbsG: (food['carbs_g'] as num).toDouble() * factor,
         fatG: (food['fat_g'] as num).toDouble() * factor,
-        servingSize: '${food['serving_size']} × ${servings.toStringAsFixed(1)}',
+        servingSize: '${food['serving_size']} × ${factor.toStringAsFixed(1)}',
       );
       if (mounted) {
         ScaffoldMessenger.of(
@@ -150,6 +150,16 @@ class _ServingDialog extends StatefulWidget {
 
 class _ServingDialogState extends State<_ServingDialog> {
   final _controller = TextEditingController(text: '1');
+  String _mealType = 'snack';
+
+  static const _mealOptions = <String, String>{
+    'breakfast': 'Breakfast',
+    'lunch': 'Lunch',
+    'dinner': 'Dinner',
+    'snack': 'Snack',
+    'pre_workout': 'Pre-workout',
+    'post_workout': 'Post-workout',
+  };
 
   @override
   void dispose() {
@@ -161,11 +171,30 @@ class _ServingDialogState extends State<_ServingDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('How many servings?'),
-      content: TextField(
-        controller: _controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        autofocus: true,
-        decoration: const InputDecoration(labelText: 'Servings'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Servings'),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _mealType,
+            decoration: const InputDecoration(labelText: 'Meal type'),
+            items: _mealOptions.entries
+                .map(
+                  (entry) => DropdownMenuItem(
+                    value: entry.key,
+                    child: Text(entry.value),
+                  ),
+                )
+                .toList(),
+            onChanged: (value) => setState(() => _mealType = value!),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -176,7 +205,7 @@ class _ServingDialogState extends State<_ServingDialog> {
           onPressed: () {
             final value = double.tryParse(_controller.text);
             if (value == null || value <= 0) return;
-            Navigator.pop(context, value);
+            Navigator.pop(context, (servings: value, mealType: _mealType));
           },
           child: const Text('Add'),
         ),

@@ -12,10 +12,7 @@ void main() {
         'training_level': 'intermediate',
         'goal': 'muscle_gain',
       },
-      biometrics: {
-        'weight_kg': 70,
-        'body_fat_pct': 15,
-      },
+      biometrics: {'weight_kg': 70, 'body_fat_pct': 15},
     );
 
     expect(result.calories, greaterThan(2000));

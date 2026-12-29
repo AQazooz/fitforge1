@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../app/responsive.dart';
 import '../data/nutrition_repository.dart';
 
 class NutritionPage extends StatefulWidget {
@@ -136,67 +137,73 @@ class _NutritionPageState extends State<NutritionPage> {
           final day = snapshot.data!;
           return RefreshIndicator(
             onRefresh: () async => _refresh(),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-              children: [
-                _DaySelector(
-                  day: _selectedDay,
-                  onPrevious: () => _changeDay(-1),
-                  onNext: () => _changeDay(1),
-                ),
-                const SizedBox(height: 16),
-                _SummaryCard(day: day),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Today\'s food',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text('${day.logs.length} entries'),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (day.logs.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text('No food logged for this day yet.'),
-                    ),
-                  )
-                else
-                  ...day.logs.map((food) {
-                    final meal = (food['meal_type'] as String?) ?? 'Meal';
-                    final calories = (food['calories'] as num?)?.toInt() ?? 0;
-                    final protein =
-                        (food['protein_g'] as num?)?.toDouble() ?? 0;
-                    return Card(
-                      child: ListTile(
-                        title: Text('${food['food_name']}'),
-                        subtitle: Text(
-                          '$meal • ${food['serving_size'] ?? ''} • ${protein.toStringAsFixed(0)}g protein',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('$calories kcal'),
-                            IconButton(
-                              tooltip: 'Delete',
-                              onPressed: () =>
-                                  _deleteFood(food['id'] as String),
-                              icon: const Icon(Icons.delete_outline),
-                            ),
-                          ],
+            child: FitForgePage(
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  const FitForgeSectionTitle(
+                    title: 'Fuel your training',
+                    subtitle: 'Track what supports your performance.',
+                  ),
+                  const SizedBox(height: 18),
+                  _DaySelector(
+                    day: _selectedDay,
+                    onPrevious: () => _changeDay(-1),
+                    onNext: () => _changeDay(1),
+                  ),
+                  const SizedBox(height: 16),
+                  _SummaryCard(day: day, onSetTarget: _editTarget),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Today\'s food',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                    );
-                  }),
-              ],
+                      Text('${day.logs.length} entries'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (day.logs.isEmpty)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('No food logged for this day yet.'),
+                      ),
+                    )
+                  else
+                    ...day.logs.map((food) {
+                      final meal = (food['meal_type'] as String?) ?? 'Meal';
+                      final calories = (food['calories'] as num?)?.toInt() ?? 0;
+                      final protein =
+                          (food['protein_g'] as num?)?.toDouble() ?? 0;
+                      return Card(
+                        child: ListTile(
+                          title: Text('${food['food_name']}'),
+                          subtitle: Text(
+                            '$meal • ${food['serving_size'] ?? ''} • ${protein.toStringAsFixed(0)}g protein',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('$calories kcal'),
+                              IconButton(
+                                tooltip: 'Delete',
+                                onPressed: () =>
+                                    _deleteFood(food['id'] as String),
+                                icon: const Icon(Icons.delete_outline),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                ],
+              ),
             ),
           );
         },
@@ -236,8 +243,9 @@ class _DaySelector extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.day});
+  const _SummaryCard({required this.day, required this.onSetTarget});
   final NutritionDay day;
+  final VoidCallback onSetTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -286,10 +294,7 @@ class _SummaryCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => const _TargetDialog(),
-                  ),
+                  onPressed: onSetTarget,
                   icon: const Icon(Icons.flag_outlined),
                   label: const Text('Set your daily targets'),
                 ),
@@ -376,7 +381,16 @@ class _FoodDialogState extends State<_FoodDialog> {
   final _carbs = TextEditingController();
   final _fat = TextEditingController();
   final _serving = TextEditingController(text: '1 serving');
-  String _mealType = 'Meal';
+  String _mealType = 'snack';
+
+  static const _mealOptions = <String, String>{
+    'breakfast': 'Breakfast',
+    'lunch': 'Lunch',
+    'dinner': 'Dinner',
+    'snack': 'Snack',
+    'pre_workout': 'Pre-workout',
+    'post_workout': 'Post-workout',
+  };
 
   @override
   void dispose() {
@@ -412,8 +426,13 @@ class _FoodDialogState extends State<_FoodDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _mealType,
                 decoration: const InputDecoration(labelText: 'Meal type'),
-                items: const ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Meal']
-                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                items: _mealOptions.entries
+                    .map(
+                      (entry) => DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _mealType = v!),
               ),
@@ -550,8 +569,12 @@ class _TargetDialogState extends State<_TargetDialog> {
                 controller: _calories,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Calories'),
-                validator: (v) =>
-                    int.tryParse(v ?? '') == null ? 'Enter calories' : null,
+                validator: (v) {
+                  final parsed = int.tryParse(v ?? '');
+                  return parsed == null || parsed <= 0
+                      ? 'Enter calories above 0'
+                      : null;
+                },
               ),
               TextFormField(
                 controller: _protein,
