@@ -20,9 +20,10 @@ import '../features/workouts/presentation/progress_page.dart';
 import '../features/workouts/presentation/workouts_page.dart';
 import '../features/demo/presentation/demo_preview_page.dart';
 
-final profileRepositoryProvider = Provider<ProfileRepository>(
-  (ref) => ProfileRepository(SupabaseConfig.client!),
-);
+final profileRepositoryProvider = Provider<ProfileRepository?>((ref) {
+  final client = SupabaseConfig.client;
+  return client == null ? null : ProfileRepository(client);
+});
 
 Future<String?> appRedirect({
   required String location,
@@ -69,9 +70,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         location: state.matchedLocation,
         isAuthenticated: isAuthenticated,
         demoMode: AppEnv.demoMode,
-        hasProfile: () => ref
-            .read(profileRepositoryProvider)
-            .hasCurrentProfile(),
+        hasProfile: () async {
+          final repo = ref.read(profileRepositoryProvider);
+          return repo == null ? false : repo.hasCurrentProfile();
+        },
       );
     },
     routes: [

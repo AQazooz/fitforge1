@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitforge/app/router.dart';
@@ -67,4 +68,14 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'profileRepositoryProvider returns null when Supabase is unconfigured',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      expect(container.read(profileRepositoryProvider), isNull);
+    },
+  );
 }

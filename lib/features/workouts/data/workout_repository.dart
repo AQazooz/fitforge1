@@ -74,16 +74,20 @@ class WorkoutRepository {
     int? durationSeconds,
     String? notes,
   }) async {
-    final row = await _client.from('workout_log_sets').insert({
-      'workout_log_id': workoutLogId,
-      'exercise_id': exerciseId,
-      'set_number': setNumber,
-      'reps': reps,
-      'weight_kg': weightKg,
-      'rir': rir,
-      'duration_seconds': durationSeconds,
-      'notes': notes,
-    }).select('id').maybeSingle();
+    final row = await _client
+        .from('workout_log_sets')
+        .insert({
+          'workout_log_id': workoutLogId,
+          'exercise_id': exerciseId,
+          'set_number': setNumber,
+          'reps': reps,
+          'weight_kg': weightKg,
+          'rir': rir,
+          'duration_seconds': durationSeconds,
+          'notes': notes,
+        })
+        .select('id')
+        .maybeSingle();
     if (row == null) {
       throw StateError('Workout set was not saved.');
     }

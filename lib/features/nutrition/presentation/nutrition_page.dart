@@ -152,7 +152,7 @@ class _NutritionPageState extends State<NutritionPage> {
                     onNext: () => _changeDay(1),
                   ),
                   const SizedBox(height: 16),
-                  _SummaryCard(day: day),
+                  _SummaryCard(day: day, onSetTarget: _editTarget),
                   const SizedBox(height: 20),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -243,8 +243,9 @@ class _DaySelector extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.day});
+  const _SummaryCard({required this.day, required this.onSetTarget});
   final NutritionDay day;
+  final VoidCallback onSetTarget;
 
   @override
   Widget build(BuildContext context) {
@@ -293,10 +294,7 @@ class _SummaryCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => const _TargetDialog(),
-                  ),
+                  onPressed: onSetTarget,
                   icon: const Icon(Icons.flag_outlined),
                   label: const Text('Set your daily targets'),
                 ),
@@ -383,7 +381,16 @@ class _FoodDialogState extends State<_FoodDialog> {
   final _carbs = TextEditingController();
   final _fat = TextEditingController();
   final _serving = TextEditingController(text: '1 serving');
-  String _mealType = 'Meal';
+  String _mealType = 'snack';
+
+  static const _mealOptions = <String, String>{
+    'breakfast': 'Breakfast',
+    'lunch': 'Lunch',
+    'dinner': 'Dinner',
+    'snack': 'Snack',
+    'pre_workout': 'Pre-workout',
+    'post_workout': 'Post-workout',
+  };
 
   @override
   void dispose() {
@@ -419,8 +426,13 @@ class _FoodDialogState extends State<_FoodDialog> {
               DropdownButtonFormField<String>(
                 initialValue: _mealType,
                 decoration: const InputDecoration(labelText: 'Meal type'),
-                items: const ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Meal']
-                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                items: _mealOptions.entries
+                    .map(
+                      (entry) => DropdownMenuItem(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _mealType = v!),
               ),
@@ -557,8 +569,12 @@ class _TargetDialogState extends State<_TargetDialog> {
                 controller: _calories,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Calories'),
-                validator: (v) =>
-                    int.tryParse(v ?? '') == null ? 'Enter calories' : null,
+                validator: (v) {
+                  final parsed = int.tryParse(v ?? '');
+                  return parsed == null || parsed <= 0
+                      ? 'Enter calories above 0'
+                      : null;
+                },
               ),
               TextFormField(
                 controller: _protein,

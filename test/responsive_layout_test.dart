@@ -26,35 +26,34 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
   });
 
-  testWidgets(
-    'demo preview switches navigation for compact and wide screens',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 800));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: FitForgeTheme.dark,
-          home: const MediaQuery(
-            data: MediaQueryData(size: Size(390, 800)),
-            child: DemoPreviewPage(),
-          ),
+  testWidgets('demo preview switches navigation for compact and wide screens', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 800));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: FitForgeTheme.dark,
+        home: const MediaQuery(
+          data: MediaQueryData(size: Size(390, 800)),
+          child: DemoPreviewPage(),
         ),
-      );
-      expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(NavigationRail), findsNothing);
+      ),
+    );
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
 
-      await tester.binding.setSurfaceSize(const Size(1200, 800));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: FitForgeTheme.dark,
-          home: const MediaQuery(
-            data: MediaQueryData(size: Size(1200, 800)),
-            child: DemoPreviewPage(),
-          ),
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: FitForgeTheme.dark,
+        home: const MediaQuery(
+          data: MediaQueryData(size: Size(1200, 800)),
+          child: DemoPreviewPage(),
         ),
-      );
-      expect(find.byType(NavigationRail), findsOneWidget);
-      expect(find.byType(NavigationBar), findsNothing);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-    },
-  );
+      ),
+    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+  });
 }

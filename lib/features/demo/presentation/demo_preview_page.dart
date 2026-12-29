@@ -58,7 +58,9 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
                   32,
                 ),
                 child: Directionality(
-                  textDirection: _arabic ? TextDirection.rtl : TextDirection.ltr,
+                  textDirection: _arabic
+                      ? TextDirection.rtl
+                      : TextDirection.ltr,
                   child: _page,
                 ),
               ),
@@ -94,7 +96,10 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
   }
 
   List<NavigationDestination> get _destinations => [
-    NavigationDestination(icon: const Icon(Icons.grid_view_rounded), label: _strings.home),
+    NavigationDestination(
+      icon: const Icon(Icons.grid_view_rounded),
+      label: _strings.home,
+    ),
     NavigationDestination(
       icon: const Icon(Icons.fitness_center_rounded),
       label: _strings.train,
@@ -107,7 +112,10 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
       icon: const Icon(Icons.insights_rounded),
       label: _strings.progress,
     ),
-    NavigationDestination(icon: const Icon(Icons.person_rounded), label: _strings.profile),
+    NavigationDestination(
+      icon: const Icon(Icons.person_rounded),
+      label: _strings.profile,
+    ),
   ];
 
   List<NavigationRailDestination> get _railDestinations => [
@@ -150,7 +158,8 @@ class DemoStrings {
 
   String get demoTitle => arabic ? 'معاينة FitForge' : 'FitForge demo';
   String get previewMode => arabic ? 'وضع المعاينة' : 'Preview mode';
-  String get languageTooltip => arabic ? 'التبديل إلى الإنجليزية' : 'التبديل إلى العربية';
+  String get languageTooltip =>
+      arabic ? 'التبديل إلى الإنجليزية' : 'التبديل إلى العربية';
   String get home => arabic ? 'الرئيسية' : 'Home';
   String get train => arabic ? 'التدريب' : 'Train';
   String get nutrition => arabic ? 'التغذية' : 'Nutrition';
@@ -166,7 +175,9 @@ class _DemoHome extends StatelessWidget {
   Widget build(BuildContext context) => _DemoColumn(
     eyebrow: strings.arabic ? 'ابنِ أفضل نسخة منك' : 'BUILD YOUR BEST',
     title: strings.arabic ? 'مستعد يا أليكس؟' : 'Ready, Alex?',
-    subtitle: strings.arabic ? 'قوتك القادمة تُبنى في كل جلسة.' : 'Your future strength is built one session at a time.',
+    subtitle: strings.arabic
+        ? 'قوتك القادمة تُبنى في كل جلسة.'
+        : 'Your future strength is built one session at a time.',
     cards: [
       const _DemoCard(
         icon: Icons.fitness_center_rounded,
@@ -194,7 +205,9 @@ class _DemoWorkouts extends StatelessWidget {
   Widget build(BuildContext context) => _DemoColumn(
     eyebrow: strings.arabic ? 'التدريب' : 'TRAINING',
     title: strings.arabic ? 'خططك التدريبية' : 'Your training plans',
-    subtitle: strings.arabic ? 'حافظ على استمراريتك بخطة تناسب أسبوعك.' : 'Stay consistent with a plan built for your week.',
+    subtitle: strings.arabic
+        ? 'حافظ على استمراريتك بخطة تناسب أسبوعك.'
+        : 'Stay consistent with a plan built for your week.',
     cards: [
       const _DemoCard(
         icon: Icons.bolt_rounded,
@@ -217,7 +230,9 @@ class _DemoNutrition extends StatelessWidget {
   Widget build(BuildContext context) => _DemoColumn(
     eyebrow: strings.arabic ? 'التغذية' : 'FUEL',
     title: strings.arabic ? 'غذِّ تدريبك' : 'Fuel your training',
-    subtitle: strings.arabic ? 'تابع ما يدعم أداءك.' : 'Track what supports your performance.',
+    subtitle: strings.arabic
+        ? 'تابع ما يدعم أداءك.'
+        : 'Track what supports your performance.',
     cards: [
       const _DemoCard(
         icon: Icons.local_fire_department_rounded,
@@ -240,7 +255,9 @@ class _DemoProgress extends StatelessWidget {
   Widget build(BuildContext context) => _DemoColumn(
     eyebrow: strings.arabic ? 'الرؤى' : 'INSIGHTS',
     title: strings.arabic ? 'تقدمك' : 'Your progress',
-    subtitle: strings.arabic ? 'رؤية واضحة للجهد الذي بذلته.' : 'A clear view of the work you have put in.',
+    subtitle: strings.arabic
+        ? 'رؤية واضحة للجهد الذي بذلته.'
+        : 'A clear view of the work you have put in.',
     cards: [
       const _DemoCard(
         icon: Icons.check_circle_rounded,
@@ -268,9 +285,15 @@ class _DemoProfile extends StatelessWidget {
   Widget build(BuildContext context) => _DemoColumn(
     eyebrow: strings.arabic ? 'ملف الرياضي' : 'ATHLETE PROFILE',
     title: 'Alex Morgan',
-    subtitle: strings.arabic ? 'بناء العضلات • متوسط • الوحدات المترية' : 'Build muscle • Intermediate • Metric units',
+    subtitle: strings.arabic
+        ? 'بناء العضلات • متوسط • الوحدات المترية'
+        : 'Build muscle • Intermediate • Metric units',
     cards: [
-      const _DemoCard(icon: Icons.height_rounded, title: 'Height', value: '178 cm'),
+      const _DemoCard(
+        icon: Icons.height_rounded,
+        title: 'Height',
+        value: '178 cm',
+      ),
       const _DemoCard(
         icon: Icons.monitor_weight_outlined,
         title: 'Latest weight',
@@ -345,7 +368,10 @@ class _DemoCard extends StatelessWidget {
       child: Card(
         margin: const EdgeInsets.only(bottom: 12),
         child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 10,
+          ),
           leading: Container(
             width: 44,
             height: 44,
@@ -355,13 +381,18 @@ class _DemoCard extends StatelessWidget {
             ),
             child: Icon(icon, color: FitForgeColors.lime),
           ),
-          title: Text(visibleTitle, style: const TextStyle(fontWeight: FontWeight.w700)),
+          title: Text(
+            visibleTitle,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
           subtitle: Text(
             visibleValue,
             style: const TextStyle(color: FitForgeColors.muted),
           ),
           trailing: ExcludeSemantics(
-            child: Icon(rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded),
+            child: Icon(
+              rtl ? Icons.arrow_back_rounded : Icons.arrow_forward_rounded,
+            ),
           ),
         ),
       ),
@@ -369,34 +400,38 @@ class _DemoCard extends StatelessWidget {
   }
 }
 
-String _arabicTitle(String value) => const {
-  'Training plan': 'خطة التدريب',
-  'Nutrition': 'التغذية',
-  'Progress': 'التقدم',
-  'Forge Strong': 'Forge Strong',
-  'Next session': 'الجلسة القادمة',
-  'Daily summary': 'الملخص اليومي',
-  'Today’s food': 'طعام اليوم',
-  'Sessions': 'الجلسات',
-  'Volume': 'الحجم التدريبي',
-  'Best lift': 'أفضل رفعة',
-  'Height': 'الطول',
-  'Latest weight': 'آخر وزن',
-  'Goal': 'الهدف',
-}[value] ?? value;
+String _arabicTitle(String value) =>
+    const {
+      'Training plan': 'خطة التدريب',
+      'Nutrition': 'التغذية',
+      'Progress': 'التقدم',
+      'Forge Strong': 'Forge Strong',
+      'Next session': 'الجلسة القادمة',
+      'Daily summary': 'الملخص اليومي',
+      'Today’s food': 'طعام اليوم',
+      'Sessions': 'الجلسات',
+      'Volume': 'الحجم التدريبي',
+      'Best lift': 'أفضل رفعة',
+      'Height': 'الطول',
+      'Latest weight': 'آخر وزن',
+      'Goal': 'الهدف',
+    }[value] ??
+    value;
 
-String _arabicValue(String value) => const {
-  'Push day • 4 exercises': 'يوم الدفع • ٤ تمارين',
-  '1,840 / 2,400 kcal': '١٬٨٤٠ / ٢٬٤٠٠ سعرة',
-  '12 sessions this month': '١٢ جلسة هذا الشهر',
-  '4 days/week • Today: Push day': '٤ أيام أسبوعيًا • اليوم: يوم الدفع',
-  'Bench press • Rows • Shoulder press': 'ضغط صدر • سحب • ضغط كتف',
-  '1,840 / 2,400 kcal • 128g protein': '١٬٨٤٠ / ٢٬٤٠٠ سعرة • ١٢٨غ بروتين',
-  'Greek yogurt • Chicken bowl • Oats': 'زبادي يوناني • طبق دجاج • شوفان',
-  '12 completed': '١٢ مكتملة',
-  '18,420 kg • +14% this month': '١٨٬٤٢٠ كغ • +١٤٪ هذا الشهر',
-  'Bench press • 82.5 kg': 'ضغط صدر • ٨٢٫٥ كغ',
-  '178 cm': '١٧٨ سم',
-  '76.4 kg': '٧٦٫٤ كغ',
-  'Build your strongest self': 'ابنِ أقوى نسخة منك',
-}[value] ?? value;
+String _arabicValue(String value) =>
+    const {
+      'Push day • 4 exercises': 'يوم الدفع • ٤ تمارين',
+      '1,840 / 2,400 kcal': '١٬٨٤٠ / ٢٬٤٠٠ سعرة',
+      '12 sessions this month': '١٢ جلسة هذا الشهر',
+      '4 days/week • Today: Push day': '٤ أيام أسبوعيًا • اليوم: يوم الدفع',
+      'Bench press • Rows • Shoulder press': 'ضغط صدر • سحب • ضغط كتف',
+      '1,840 / 2,400 kcal • 128g protein': '١٬٨٤٠ / ٢٬٤٠٠ سعرة • ١٢٨غ بروتين',
+      'Greek yogurt • Chicken bowl • Oats': 'زبادي يوناني • طبق دجاج • شوفان',
+      '12 completed': '١٢ مكتملة',
+      '18,420 kg • +14% this month': '١٨٬٤٢٠ كغ • +١٤٪ هذا الشهر',
+      'Bench press • 82.5 kg': 'ضغط صدر • ٨٢٫٥ كغ',
+      '178 cm': '١٧٨ سم',
+      '76.4 kg': '٧٦٫٤ كغ',
+      'Build your strongest self': 'ابنِ أقوى نسخة منك',
+    }[value] ??
+    value;
