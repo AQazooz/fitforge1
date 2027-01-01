@@ -9,7 +9,8 @@ abstract final class FitForgeColors {
   static const surfaceStrong = Color(0xFF19222C);
   static const lime = Color(0xFFA6F556);
   static const mint = Color(0xFF5EEAD4);
-  static const coral = Color(0xFFFB7185);
+  static const coral = Color(0xFFFF7A59);
+  static const indigo = Color(0xFF818CF8);
   static const amber = Color(0xFFFBBF24);
   static const text = Color(0xFFF1F5F9);
   static const muted = Color(0xFF94A3B8);

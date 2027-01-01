@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fitforge/app/fitforge_theme.dart';
 import 'package:fitforge/app/responsive.dart';
+import 'package:fitforge/app/studio_widgets.dart';
 import 'package:fitforge/features/demo/presentation/demo_preview_page.dart';
 
 void main() {
@@ -39,7 +40,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(FitForgeFloatingNavDock), findsOneWidget);
     expect(find.byType(NavigationRail), findsNothing);
 
     await tester.binding.setSurfaceSize(const Size(1200, 800));
@@ -53,7 +54,7 @@ void main() {
       ),
     );
     expect(find.byType(NavigationRail), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(FitForgeFloatingNavDock), findsNothing);
     expect(
       Directionality.of(tester.element(find.byType(AppBar))),
       TextDirection.rtl,
@@ -68,7 +69,12 @@ void main() {
     );
     expect(find.text('FitForge demo'), findsOneWidget);
 
-    await tester.tap(find.text('Training plan'));
+    expect(find.text('+ Quick meal'), findsOneWidget);
+    await tester.tap(find.text('+250 ml').first);
+    await tester.pumpAndSettle();
+    expect(find.text('1750 ml'), findsOneWidget);
+
+    await tester.tap(find.text('Training plan').first);
     await tester.pumpAndSettle();
     expect(find.text('Your training plans'), findsOneWidget);
     expect(find.text('Barbell Bench Press'), findsOneWidget);
@@ -87,7 +93,7 @@ void main() {
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Nutrition'));
+    await tester.tap(find.text('Nutrition').first);
     await tester.pumpAndSettle();
     expect(find.text('560 kcal left'), findsOneWidget);
     await tester.tap(find.text('Copy yesterday'));
@@ -101,7 +107,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Salmon Bowl'), findsOneWidget);
 
-    await tester.tap(find.text('Progress'));
+    await tester.tap(find.text('Progress').first);
     await tester.pumpAndSettle();
     expect(find.text('14-day consistency'), findsOneWidget);
     expect(find.text('30-day muscle distribution'), findsOneWidget);
