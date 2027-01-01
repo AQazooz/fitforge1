@@ -568,7 +568,7 @@ class WorkoutRepository {
       await _client
           .from('workout_plan_exercises')
           .select(
-            'id, exercise_id, sort_order, sets, reps_min, reps_max, rest_seconds, target_rir, notes, exercises(id, name, muscle_group, equipment)',
+            'id, exercise_id, sort_order, sets, reps_min, reps_max, rest_seconds, target_rir, notes, exercises(id, name, muscle_group, equipment, instructions)',
           )
           .eq('plan_day_id', dayId)
           .order('sort_order'),
@@ -646,6 +646,61 @@ class WorkoutRepository {
     if (row == null) {
       throw StateError('Plan exercise was not found.');
     }
+  }
+
+  Future<void> updatePlanExercise({
+    required String planExerciseId,
+    required int sets,
+    required int repsMin,
+    required int repsMax,
+    required int restSeconds,
+    String? notes,
+  }) async {
+    _currentUserId();
+    if (sets < 1 || sets > 20) {
+      throw ArgumentError.value(sets, 'sets', 'must be 1..20');
+    }
+    if (repsMin < 1 || repsMax < repsMin) {
+      throw ArgumentError('Max reps must be >= min reps.');
+    }
+    if (restSeconds < 0 || restSeconds > 600) {
+      throw ArgumentError.value(restSeconds, 'restSeconds', 'must be 0..600');
+    }
+    final cleanNotes = notes?.trim();
+    final row = await _client
+        .from('workout_plan_exercises')
+        .update({
+          'sets': sets,
+          'reps_min': repsMin,
+          'reps_max': repsMax,
+          'rest_seconds': restSeconds,
+          'notes': (cleanNotes == null || cleanNotes.isEmpty)
+              ? null
+              : cleanNotes,
+        })
+        .eq('id', planExerciseId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) {
+      throw StateError('Plan exercise was not found.');
+    }
+  }
+
+  Future<void> swapPlanExercisesOrder({
+    required String firstId,
+    required int firstOrder,
+    required String secondId,
+    required int secondOrder,
+  }) async {
+    _currentUserId();
+    await _client
+        .from('workout_plan_exercises')
+        .update({'sort_order': secondOrder})
+        .eq('id', firstId);
+    await _client
+        .from('workout_plan_exercises')
+        .update({'sort_order': firstOrder})
+        .eq('id', secondId);
   }
 
   Future<Map<String, ExerciseHistorySnapshot>> getLastPerformanceForExercises(
@@ -938,5 +993,99 @@ class WorkoutDraftStore {
     } catch (_) {
       // Ignore storage errors cleanly.
     }
+  }
+}
+
+class ParsedCsvSet {
+  const ParsedCsvSet({
+    required this.exerciseName,
+    required this.setNumber,
+    this.weightKg,
+    this.reps,
+    this.rir,
+  });
+
+  final String exerciseName;
+  final int setNumber;
+  final double? weightKg;
+  final int? reps;
+  final double? rir;
+}
+
+class WorkoutCsvImporter {
+  const WorkoutCsvImporter._();
+
+  static List<ParsedCsvSet> parseCsv(String raw) {
+    final lines = raw
+        .split(RegExp(r'\r?\n'))
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    if (lines.length < 2) return const [];
+
+    final header = _splitCsvLine(
+      lines.first,
+    ).map((h) => h.trim().toLowerCase()).toList();
+    final exIdx = header.indexWhere(
+      (h) => h == 'exercise' || h == 'exercise_title' || h == 'exercise name',
+    );
+    final setIdx = header.indexWhere(
+      (h) => h == 'set_number' || h == 'set_index' || h == 'set order',
+    );
+    final weightIdx = header.indexWhere(
+      (h) => h == 'weight_kg' || h == 'weight' || h == 'kg',
+    );
+    final repsIdx = header.indexWhere((h) => h == 'reps');
+    final rirIdx = header.indexWhere((h) => h == 'rir');
+    if (exIdx < 0) return const [];
+
+    final sets = <ParsedCsvSet>[];
+    for (var i = 1; i < lines.length; i++) {
+      final cols = _splitCsvLine(lines[i]);
+      if (cols.length <= exIdx) continue;
+      final exName = cols[exIdx].trim();
+      if (exName.isEmpty) continue;
+      final setNum = setIdx >= 0 && setIdx < cols.length
+          ? (int.tryParse(cols[setIdx].trim()) ?? i)
+          : i;
+      final weight = weightIdx >= 0 && weightIdx < cols.length
+          ? double.tryParse(cols[weightIdx].trim())
+          : null;
+      final reps = repsIdx >= 0 && repsIdx < cols.length
+          ? int.tryParse(cols[repsIdx].trim())
+          : null;
+      final rir = rirIdx >= 0 && rirIdx < cols.length
+          ? double.tryParse(cols[rirIdx].trim())
+          : null;
+      if (weight == null && reps == null && rir == null) continue;
+      sets.add(
+        ParsedCsvSet(
+          exerciseName: exName,
+          setNumber: setNum < 1 ? 1 : setNum,
+          weightKg: weight,
+          reps: reps,
+          rir: rir,
+        ),
+      );
+    }
+    return sets;
+  }
+
+  static List<String> _splitCsvLine(String line) {
+    final result = <String>[];
+    final current = StringBuffer();
+    var inQuotes = false;
+    for (var i = 0; i < line.length; i++) {
+      final c = line[i];
+      if (c == '"') {
+        inQuotes = !inQuotes;
+      } else if (c == ',' && !inQuotes) {
+        result.add(current.toString());
+        current.clear();
+      } else {
+        current.write(c);
+      }
+    }
+    result.add(current.toString());
+    return result;
   }
 }

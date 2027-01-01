@@ -329,9 +329,9 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                const FitForgeSectionTitle(
-                  title: 'Fuel your training',
-                  subtitle: 'Track what supports your performance.',
+                FitForgeSectionTitle(
+                  title: strings.fuelTrainingTitle,
+                  subtitle: strings.fuelTrainingSubtitle,
                 ),
                 const SizedBox(height: 18),
                 _DaySelector(
@@ -350,9 +350,9 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Meals logged',
-                      style: TextStyle(
+                    Text(
+                      strings.isArabic ? 'الوجبات المسجلة' : 'Meals logged',
+                      style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                       ),
@@ -365,10 +365,14 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                               ? null
                               : _copyYesterdayMeals,
                           icon: const Icon(Icons.copy_all_outlined, size: 18),
-                          label: const Text('Copy yesterday'),
+                          label: Text(strings.copyYesterday),
                         ),
                         const SizedBox(width: 6),
-                        Text('${day.logs.length} entries'),
+                        Text(
+                          strings.isArabic
+                              ? '${day.logs.length} وجبات'
+                              : '${day.logs.length} entries',
+                        ),
                       ],
                     ),
                   ],
@@ -381,7 +385,11 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('No food logged for this day yet.'),
+                          Text(
+                            strings.isArabic
+                                ? 'لم تسجّل أي وجبات لهذا اليوم بعد.'
+                                : 'No food logged for this day yet.',
+                          ),
                           const SizedBox(height: 12),
                           Wrap(
                             spacing: 10,
@@ -389,13 +397,17 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                               OutlinedButton.icon(
                                 onPressed: () => context.push('/foods'),
                                 icon: const Icon(Icons.search_rounded),
-                                label: const Text('Browse food catalog'),
+                                label: Text(
+                                  strings.isArabic
+                                      ? 'تصفح الأطعمة'
+                                      : 'Browse food catalog',
+                                ),
                               ),
                               OutlinedButton.icon(
                                 onPressed: () =>
                                     context.push('/nutrition-coach'),
                                 icon: const Icon(Icons.auto_awesome_rounded),
-                                label: const Text('Nutrition Coach'),
+                                label: Text(strings.smartCoachTitle),
                               ),
                             ],
                           ),
@@ -502,6 +514,8 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final ar = strings.isArabic;
     final remaining = day.remainingCalories;
     final shares = day.macroEnergyShares;
     return Card(
@@ -513,19 +527,26 @@ class _SummaryCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Daily summary',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                Text(
+                  ar ? 'الملخص اليومي' : 'Daily summary',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text('${day.calories} kcal'),
+                    Text('${day.calories} ${ar ? 'سعرة' : 'kcal'}'),
                     if (remaining != null)
                       Text(
                         remaining >= 0
-                            ? '$remaining kcal left'
-                            : '${remaining.abs()} kcal over',
+                            ? (ar
+                                  ? '$remaining سعرة متبقية'
+                                  : '$remaining kcal left')
+                            : (ar
+                                  ? '${remaining.abs()} سعرة زائدة'
+                                  : '${remaining.abs()} kcal over'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -541,7 +562,7 @@ class _SummaryCard extends StatelessWidget {
             if (day.calories > 0) ...[
               const SizedBox(height: 6),
               Text(
-                'Energy split: P ${shares.proteinPct.toStringAsFixed(0)}% • C ${shares.carbsPct.toStringAsFixed(0)}% • F ${shares.fatPct.toStringAsFixed(0)}%',
+                '${ar ? 'توزيع الطاقة' : 'Energy split'}: P ${shares.proteinPct.toStringAsFixed(0)}% • C ${shares.carbsPct.toStringAsFixed(0)}% • F ${shares.fatPct.toStringAsFixed(0)}%',
                 style: const TextStyle(
                   fontSize: 12,
                   color: FitForgeColors.muted,
@@ -550,41 +571,43 @@ class _SummaryCard extends StatelessWidget {
             ],
             const SizedBox(height: 16),
             _MacroProgress(
-              label: 'Calories',
+              label: ar ? 'السعرات' : 'Calories',
               consumed: day.calories.toDouble(),
               target: day.targetCalories?.toDouble(),
-              unit: 'kcal',
+              unit: ar ? 'سعرة' : 'kcal',
             ),
             _MacroProgress(
-              label: 'Protein',
+              label: ar ? 'البروتين' : 'Protein',
               consumed: day.protein,
               target: day.targetProtein?.toDouble(),
-              unit: 'g',
+              unit: ar ? 'غ' : 'g',
             ),
             _MacroProgress(
-              label: 'Carbs',
+              label: ar ? 'الكربوهيدرات' : 'Carbs',
               consumed: day.carbs,
               target: day.targetCarbs?.toDouble(),
-              unit: 'g',
+              unit: ar ? 'غ' : 'g',
             ),
             _MacroProgress(
-              label: 'Fat',
+              label: ar ? 'الدهون' : 'Fat',
               consumed: day.fat,
               target: day.targetFat?.toDouble(),
-              unit: 'g',
+              unit: ar ? 'غ' : 'g',
             ),
             if (day.fiber > 0)
               _MacroProgress(
-                label: 'Fiber',
+                label: ar ? 'الألياف' : 'Fiber',
                 consumed: day.fiber,
                 target: day.targetFiber?.toDouble(),
-                unit: 'g',
+                unit: ar ? 'غ' : 'g',
               ),
             if (day.targetFiber != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  'Daily fiber goal: ${day.targetFiber!.toStringAsFixed(0)} g',
+                  ar
+                      ? 'هدف الألياف اليومي: ${day.targetFiber!.toStringAsFixed(0)} غ'
+                      : 'Daily fiber goal: ${day.targetFiber!.toStringAsFixed(0)} g',
                   style: const TextStyle(color: FitForgeColors.muted),
                 ),
               ),
@@ -594,7 +617,9 @@ class _SummaryCard extends StatelessWidget {
                 child: TextButton.icon(
                   onPressed: onSetTarget,
                   icon: const Icon(Icons.flag_outlined),
-                  label: const Text('Set your daily targets'),
+                  label: Text(
+                    ar ? 'حدّد أهدافك اليومية' : 'Set your daily targets',
+                  ),
                 ),
               ),
           ],

@@ -8,7 +8,9 @@ import 'package:go_router/go_router.dart';
 import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
+import '../../../app/unit_converter.dart';
 import '../../../core/config/supabase_config.dart';
+import '../../profile/presentation/profile_providers.dart';
 import '../data/workout_repository.dart';
 
 final workoutRepositoryProvider = Provider<WorkoutRepository?>((ref) {
@@ -766,6 +768,188 @@ class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
     }
   }
 
+  Future<void> _editDayExercise(Map<String, dynamic> item) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final setsCtrl = TextEditingController(text: '${item['sets'] ?? 3}');
+    final minCtrl = TextEditingController(text: '${item['reps_min'] ?? 8}');
+    final maxCtrl = TextEditingController(text: '${item['reps_max'] ?? 12}');
+    final restCtrl = TextEditingController(
+      text: '${item['rest_seconds'] ?? 90}',
+    );
+    final notesCtrl = TextEditingController(text: '${item['notes'] ?? ''}');
+    final strings = AppStrings.of(context);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          strings.isArabic ? 'تعديل التمرين' : 'Edit exercise targets',
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: setsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: strings.isArabic ? 'الجولات' : 'Sets',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: minCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: strings.isArabic ? 'أقل تكرار' : 'Min reps',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: maxCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: strings.isArabic ? 'أعلى تكرار' : 'Max reps',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: restCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: strings.isArabic
+                      ? 'الراحة (ثانية)'
+                      : 'Rest (seconds)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notesCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: strings.isArabic ? 'ملاحظة مثبتة' : 'Pinned note',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(strings.save),
+          ),
+        ],
+      ),
+    );
+    final setsVal = int.tryParse(setsCtrl.text.trim()) ?? 3;
+    final minVal = int.tryParse(minCtrl.text.trim()) ?? 8;
+    final maxVal = int.tryParse(maxCtrl.text.trim()) ?? 12;
+    final restVal = int.tryParse(restCtrl.text.trim()) ?? 90;
+    final noteVal = notesCtrl.text;
+    for (final c in [setsCtrl, minCtrl, maxCtrl, restCtrl, notesCtrl]) {
+      c.dispose();
+    }
+    if (saved != true) return;
+    try {
+      await repo.updatePlanExercise(
+        planExerciseId: item['id'] as String,
+        sets: setsVal.clamp(1, 20),
+        repsMin: minVal.clamp(1, 100),
+        repsMax: maxVal < minVal ? minVal : maxVal,
+        restSeconds: restVal.clamp(0, 600),
+        notes: noteVal,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update exercise: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _moveExercise(
+    List<Map<String, dynamic>> exercises,
+    int index,
+    int delta,
+  ) async {
+    final targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= exercises.length) return;
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final first = exercises[index];
+    final second = exercises[targetIndex];
+    try {
+      await repo.swapPlanExercisesOrder(
+        firstId: first['id'] as String,
+        firstOrder: (first['sort_order'] as num?)?.toInt() ?? (index + 1),
+        secondId: second['id'] as String,
+        secondOrder:
+            (second['sort_order'] as num?)?.toInt() ?? (targetIndex + 1),
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not reorder exercises: $error')),
+        );
+      }
+    }
+  }
+
+  void _showInstructionsDialog(Map<String, dynamic> exercise) {
+    final strings = AppStrings.of(context);
+    final instructions = (exercise['instructions'] as String?)?.trim() ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('${exercise['name'] ?? 'Exercise'}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                if (exercise['muscle_group'] != null)
+                  Chip(label: Text('${exercise['muscle_group']}')),
+                if (exercise['equipment'] != null)
+                  Chip(label: Text('${exercise['equipment']}')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              instructions.isEmpty
+                  ? (strings.isArabic
+                        ? 'حافظ على التحكم الكامل في النزول والطلوع مع تنفس منتظم.'
+                        : 'Maintain controlled tempo through the full range of motion.')
+                  : instructions,
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.close),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -816,10 +1000,13 @@ class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
                     ),
                   )
                 else
-                  ...exercises.map((item) {
+                  ...exercises.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final item = entry.value;
                     final exercise =
                         item['exercises'] as Map<String, dynamic>? ?? {};
                     final note = (item['notes'] as String?)?.trim() ?? '';
+                    final strings = AppStrings.of(context);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
@@ -834,15 +1021,63 @@ class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              tooltip: 'Edit note',
-                              onPressed: () => _editExerciseNote(item),
-                              icon: const Icon(Icons.sticky_note_2_outlined),
-                            ),
-                            IconButton(
-                              tooltip: 'Remove exercise',
+                              tooltip: strings.isArabic
+                                  ? 'طريقة الأداء'
+                                  : 'Instructions',
                               onPressed: () =>
-                                  _removeExercise(item['id'] as String),
-                              icon: const Icon(Icons.delete_outline),
+                                  _showInstructionsDialog(exercise),
+                              icon: const Icon(Icons.info_outline),
+                            ),
+                            PopupMenuButton<String>(
+                              onSelected: (action) {
+                                if (action == 'edit') {
+                                  _editDayExercise(item);
+                                } else if (action == 'note') {
+                                  _editExerciseNote(item);
+                                } else if (action == 'up') {
+                                  _moveExercise(exercises, idx, -1);
+                                } else if (action == 'down') {
+                                  _moveExercise(exercises, idx, 1);
+                                } else if (action == 'delete') {
+                                  _removeExercise(item['id'] as String);
+                                }
+                              },
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'edit',
+                                  child: Text(strings.edit),
+                                ),
+                                PopupMenuItem(
+                                  value: 'note',
+                                  child: Text(
+                                    strings.isArabic
+                                        ? 'تعديل الملاحظة'
+                                        : 'Edit note',
+                                  ),
+                                ),
+                                if (idx > 0)
+                                  PopupMenuItem(
+                                    value: 'up',
+                                    child: Text(
+                                      strings.isArabic
+                                          ? 'تحريك للأعلى'
+                                          : 'Move up',
+                                    ),
+                                  ),
+                                if (idx < exercises.length - 1)
+                                  PopupMenuItem(
+                                    value: 'down',
+                                    child: Text(
+                                      strings.isArabic
+                                          ? 'تحريك للأسفل'
+                                          : 'Move down',
+                                    ),
+                                  ),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text(strings.delete),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1171,6 +1406,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     final snapshot = _snapshots[exerciseId];
     final sets = _fields[exerciseId];
     if (snapshot == null || sets == null || snapshot.lastSets.isEmpty) return;
+    final unitSystem = ref.read(unitSystemProvider);
 
     setState(() {
       for (var i = 0; i < sets.length; i++) {
@@ -1178,9 +1414,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
             ? snapshot.lastSets[i]
             : snapshot.lastSets.last;
         if (prev.weightKg != null) {
-          sets[i].weight.text = prev.weightKg! % 1 == 0
-              ? prev.weightKg!.toStringAsFixed(0)
-              : prev.weightKg!.toStringAsFixed(1);
+          final disp = UnitConverter.kgToDisplay(prev.weightKg!, unitSystem);
+          sets[i].weight.text = disp % 1 == 0
+              ? disp.toStringAsFixed(0)
+              : disp.toStringAsFixed(1);
         }
         if (prev.reps != null) {
           sets[i].reps.text = '${prev.reps}';
@@ -1192,6 +1429,46 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
         }
       }
     });
+  }
+
+  void _showSessionInstructions(Map<String, dynamic> exercise) {
+    final strings = AppStrings.of(context);
+    final instructions = (exercise['instructions'] as String?)?.trim() ?? '';
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('${exercise['name'] ?? 'Exercise'}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                if (exercise['muscle_group'] != null)
+                  Chip(label: Text('${exercise['muscle_group']}')),
+                if (exercise['equipment'] != null)
+                  Chip(label: Text('${exercise['equipment']}')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              instructions.isEmpty
+                  ? (strings.isArabic
+                        ? 'حافظ على التحكم الكامل في النزول والطلوع مع تنفس منتظم.'
+                        : 'Maintain controlled tempo through the full range of motion.')
+                  : instructions,
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.close),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showPlateCalculator(double initialWeightKg) async {
@@ -1264,6 +1541,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
 
     setState(() => _saving = true);
     try {
+      final unitSystem = ref.read(unitSystemProvider);
       final loggedByExercise =
           <String, List<({double? weightKg, int? reps})>>{};
       final exerciseNames = <String, String>{};
@@ -1275,11 +1553,14 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
         for (var i = 0; i < sets.length; i++) {
           final set = sets[i];
           final reps = int.tryParse(set.reps.text.trim());
-          final weight = double.tryParse(set.weight.text.trim());
+          final rawWeight = double.tryParse(set.weight.text.trim());
+          final weightKg = rawWeight == null
+              ? null
+              : UnitConverter.displayToKg(rawWeight, unitSystem);
           final rir = double.tryParse(set.rir.text.trim());
-          if (reps == null && weight == null && rir == null) continue;
+          if (reps == null && weightKg == null && rir == null) continue;
           loggedByExercise.putIfAbsent(id, () => []).add((
-            weightKg: weight,
+            weightKg: weightKg,
             reps: reps,
           ));
           await repo.logSet(
@@ -1287,7 +1568,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
             exerciseId: id,
             setNumber: i + 1,
             reps: reps,
-            weightKg: weight,
+            weightKg: weightKg,
             rir: rir,
             setType: set.setType,
             supersetGroup: set.supersetGroup,
@@ -1371,6 +1652,8 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
+    final unitSystem = ref.watch(unitSystemProvider);
+    final wUnit = UnitConverter.weightUnit(unitSystem);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.dayTitle),
@@ -1476,6 +1759,13 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                             ),
                           ),
                           IconButton(
+                            tooltip: strings.isArabic
+                                ? 'طريقة الأداء'
+                                : 'Instructions',
+                            onPressed: () => _showSessionInstructions(exercise),
+                            icon: const Icon(Icons.info_outline),
+                          ),
+                          IconButton(
                             tooltip: strings.swapExercise,
                             onPressed: () => _swapExercise(exIndex),
                             icon: const Icon(Icons.swap_horiz_rounded),
@@ -1571,13 +1861,19 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                 entry.key < snapshot.lastSets.length
                             ? snapshot.lastSets[entry.key]
                             : null;
-                        final typedWeight = double.tryParse(
+                        final typedWeightRaw = double.tryParse(
                           f.weight.text.trim(),
                         );
+                        final typedWeightKg = typedWeightRaw == null
+                            ? null
+                            : UnitConverter.displayToKg(
+                                typedWeightRaw,
+                                unitSystem,
+                              );
                         final typedReps = int.tryParse(f.reps.text.trim());
                         final isPr = WorkoutPrDetector.isLivePr(
                           baseline: snapshot,
-                          weightKg: typedWeight,
+                          weightKg: typedWeightKg,
                           reps: typedReps,
                         );
                         return Padding(
@@ -1603,9 +1899,13 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                             decimal: true,
                                           ),
                                       decoration: InputDecoration(
-                                        labelText: 'kg',
-                                        hintText: prevSet?.weightKg
-                                            ?.toStringAsFixed(0),
+                                        labelText: wUnit,
+                                        hintText: prevSet?.weightKg == null
+                                            ? null
+                                            : UnitConverter.kgToDisplay(
+                                                prevSet!.weightKg!,
+                                                unitSystem,
+                                              ).toStringAsFixed(0),
                                       ),
                                     ),
                                   ),

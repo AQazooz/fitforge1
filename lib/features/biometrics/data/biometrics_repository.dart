@@ -89,4 +89,47 @@ class BiometricsRepository {
       'notes': (cleanNotes == null || cleanNotes.isEmpty) ? null : cleanNotes,
     });
   }
+
+  Future<void> updateMeasurement({
+    required String id,
+    required DateTime measuredAt,
+    required double weightKg,
+    double? bodyFatPct,
+    double? muscleMassKg,
+    double? waistCm,
+    String? notes,
+  }) async {
+    if (!weightKg.isFinite || weightKg <= 0 || weightKg > 500) {
+      throw ArgumentError.value(weightKg, 'weightKg', 'must be > 0 and <= 500');
+    }
+    final cleanNotes = notes?.trim();
+    final row = await _client
+        .from('athlete_biometrics')
+        .update({
+          'measured_at': measuredAt.toUtc().toIso8601String(),
+          'weight_kg': weightKg,
+          'body_fat_pct': bodyFatPct,
+          'muscle_mass_kg': muscleMassKg,
+          'waist_cm': waistCm,
+          'notes': (cleanNotes == null || cleanNotes.isEmpty)
+              ? null
+              : cleanNotes,
+        })
+        .eq('id', id)
+        .eq('user_id', _userId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) throw StateError('Measurement was not found.');
+  }
+
+  Future<void> deleteMeasurement(String id) async {
+    final row = await _client
+        .from('athlete_biometrics')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _userId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) throw StateError('Measurement was not found.');
+  }
 }

@@ -1,18 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
+import '../../../app/unit_converter.dart';
+import '../../profile/presentation/profile_providers.dart';
 import '../data/biometrics_repository.dart';
 
-class BiometricsPage extends StatefulWidget {
+class BiometricsPage extends ConsumerStatefulWidget {
   const BiometricsPage({super.key});
 
   @override
-  State<BiometricsPage> createState() => _BiometricsPageState();
+  ConsumerState<BiometricsPage> createState() => _BiometricsPageState();
 }
 
-class _BiometricsPageState extends State<BiometricsPage> {
+class _BiometricsPageState extends ConsumerState<BiometricsPage> {
   late final BiometricsRepository _repository;
   late Future<List<Map<String, dynamic>>> _history;
 
@@ -25,22 +29,36 @@ class _BiometricsPageState extends State<BiometricsPage> {
 
   void _refresh() => setState(() => _history = _repository.getHistory());
 
-  Future<void> _add() async {
+  Future<void> _addOrEdit({Map<String, dynamic>? existing}) async {
+    final unitSystem = ref.read(unitSystemProvider);
     final result = await showDialog<_MetricFormResult>(
       context: context,
-      builder: (_) => const _MetricDialog(),
+      builder: (_) => _MetricDialog(existing: existing, unitSystem: unitSystem),
     );
     if (result == null) return;
 
     try {
-      await _repository.addMeasurement(
-        measuredAt: result.date,
-        weightKg: result.weightKg,
-        bodyFatPct: result.bodyFatPct,
-        muscleMassKg: result.muscleMassKg,
-        waistCm: result.waistCm,
-        notes: result.notes,
-      );
+      if (existing == null) {
+        await _repository.addMeasurement(
+          measuredAt: result.date,
+          weightKg: result.weightKg,
+          bodyFatPct: result.bodyFatPct,
+          muscleMassKg: result.muscleMassKg,
+          waistCm: result.waistCm,
+          notes: result.notes,
+        );
+      } else {
+        await _repository.updateMeasurement(
+          id: existing['id'] as String,
+          measuredAt: result.date,
+          weightKg: result.weightKg,
+          bodyFatPct: result.bodyFatPct,
+          muscleMassKg: result.muscleMassKg,
+          waistCm: result.waistCm,
+          notes: result.notes,
+        );
+      }
+      ref.invalidate(currentProfileProvider);
       _refresh();
     } catch (error) {
       if (mounted) {
@@ -51,13 +69,53 @@ class _BiometricsPageState extends State<BiometricsPage> {
     }
   }
 
+  Future<void> _deleteMeasurement(String id) async {
+    final strings = AppStrings.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.isArabic ? 'حذف القياس؟' : 'Delete measurement?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(strings.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _repository.deleteMeasurement(id);
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not delete measurement: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
+    final unitSystem = ref.watch(unitSystemProvider);
+    final wUnit = UnitConverter.weightUnit(
+      unitSystem,
+      arabic: strings.isArabic,
+    );
+    final lUnit = UnitConverter.lengthUnit(
+      unitSystem,
+      arabic: strings.isArabic,
+    );
     return Scaffold(
       appBar: AppBar(title: Text(strings.bodyMetrics)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _add,
+        onPressed: () => _addOrEdit(),
         icon: const Icon(Icons.add),
         label: Text(strings.addMeasurement),
       ),
@@ -103,11 +161,53 @@ class _BiometricsPageState extends State<BiometricsPage> {
                 itemCount: rows.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
+                    final latest = rows.first;
+                    final bf = (latest['body_fat_pct'] as num?)?.toDouble();
+                    final waistCm = (latest['waist_cm'] as num?)?.toDouble();
+                    final waistDisp = waistCm == null
+                        ? null
+                        : UnitConverter.cmToDisplay(waistCm, unitSystem);
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 18),
-                      child: FitForgeSectionTitle(
-                        title: strings.bodyMetrics,
-                        subtitle: strings.bodySnapshotSubtitle,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FitForgeSectionTitle(
+                            title: strings.bodyMetrics,
+                            subtitle: strings.bodySnapshotSubtitle,
+                          ),
+                          if (bf != null || waistDisp != null) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                if (bf != null)
+                                  Chip(
+                                    avatar: const Icon(
+                                      Icons.percent_rounded,
+                                      size: 16,
+                                      color: FitForgeColors.lime,
+                                    ),
+                                    label: Text(
+                                      '${strings.bodyFatLabel}: ${bf.toStringAsFixed(1)}%',
+                                    ),
+                                  ),
+                                if (waistDisp != null)
+                                  Chip(
+                                    avatar: const Icon(
+                                      Icons.straighten_rounded,
+                                      size: 16,
+                                      color: FitForgeColors.mint,
+                                    ),
+                                    label: Text(
+                                      '${strings.isArabic ? 'الخصر' : 'Waist'}: ${waistDisp.toStringAsFixed(1)} $lUnit',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     );
                   }
@@ -116,17 +216,47 @@ class _BiometricsPageState extends State<BiometricsPage> {
                     '${row['measured_at']}',
                   )?.toLocal();
                   final title = date == null
-                      ? 'Measurement'
+                      ? strings.isArabic
+                            ? 'قياس'
+                            : 'Measurement'
                       : '${date.day}/${date.month}/${date.year}';
+                  final wKg = (row['weight_kg'] as num?)?.toDouble();
+                  final mKg = (row['muscle_mass_kg'] as num?)?.toDouble();
+                  final wCm = (row['waist_cm'] as num?)?.toDouble();
+                  final wText = wKg == null
+                      ? '—'
+                      : '${UnitConverter.kgToDisplay(wKg, unitSystem).toStringAsFixed(1)} $wUnit';
+                  final mText = mKg == null
+                      ? '—'
+                      : '${UnitConverter.kgToDisplay(mKg, unitSystem).toStringAsFixed(1)} $wUnit';
+                  final waistText = wCm == null
+                      ? '—'
+                      : '${UnitConverter.cmToDisplay(wCm, unitSystem).toStringAsFixed(1)} $lUnit';
                   return Card(
                     child: ListTile(
                       title: Text(title),
                       subtitle: Text(
-                        'Weight ${_value(row['weight_kg'], ' kg')} • '
-                        'Fat ${_value(row['body_fat_pct'], '%')} • '
-                        'Muscle ${_value(row['muscle_mass_kg'], ' kg')}',
+                        '${strings.weightLabel} $wText • '
+                        '${strings.bodyFatLabel} ${_value(row['body_fat_pct'], '%')} • '
+                        '${strings.muscleLabel} $mText • '
+                        '${strings.isArabic ? 'الخصر' : 'Waist'} $waistText',
                       ),
-                      trailing: Text(_value(row['waist_cm'], ' cm')),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: strings.edit,
+                            onPressed: () => _addOrEdit(existing: row),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: strings.delete,
+                            onPressed: () =>
+                                _deleteMeasurement(row['id'] as String),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -164,7 +294,10 @@ class _MetricFormResult {
 }
 
 class _MetricDialog extends StatefulWidget {
-  const _MetricDialog();
+  const _MetricDialog({this.existing, this.unitSystem = 'metric'});
+
+  final Map<String, dynamic>? existing;
+  final String unitSystem;
 
   @override
   State<_MetricDialog> createState() => _MetricDialogState();
@@ -172,12 +305,54 @@ class _MetricDialog extends StatefulWidget {
 
 class _MetricDialogState extends State<_MetricDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _weight = TextEditingController();
-  final _bodyFat = TextEditingController();
-  final _muscle = TextEditingController();
-  final _waist = TextEditingController();
-  final _notes = TextEditingController();
-  DateTime _date = DateTime.now();
+  late final TextEditingController _weight;
+  late final TextEditingController _bodyFat;
+  late final TextEditingController _muscle;
+  late final TextEditingController _waist;
+  late final TextEditingController _notes;
+  late DateTime _date;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _date =
+        (e?['measured_at'] == null
+            ? null
+            : DateTime.tryParse('${e!['measured_at']}')?.toLocal()) ??
+        DateTime.now();
+    final wKg = (e?['weight_kg'] as num?)?.toDouble();
+    final mKg = (e?['muscle_mass_kg'] as num?)?.toDouble();
+    final wCm = (e?['waist_cm'] as num?)?.toDouble();
+    _weight = TextEditingController(
+      text: wKg == null
+          ? ''
+          : UnitConverter.kgToDisplay(
+              wKg,
+              widget.unitSystem,
+            ).toStringAsFixed(1),
+    );
+    _bodyFat = TextEditingController(
+      text: e?['body_fat_pct'] != null ? '${e!['body_fat_pct']}' : '',
+    );
+    _muscle = TextEditingController(
+      text: mKg == null
+          ? ''
+          : UnitConverter.kgToDisplay(
+              mKg,
+              widget.unitSystem,
+            ).toStringAsFixed(1),
+    );
+    _waist = TextEditingController(
+      text: wCm == null
+          ? ''
+          : UnitConverter.cmToDisplay(
+              wCm,
+              widget.unitSystem,
+            ).toStringAsFixed(1),
+    );
+    _notes = TextEditingController(text: e?['notes'] as String? ?? '');
+  }
 
   @override
   void dispose() {
@@ -219,8 +394,12 @@ class _MetricDialogState extends State<_MetricDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final ar = strings.isArabic;
+    final wUnit = UnitConverter.weightUnit(widget.unitSystem, arabic: ar);
+    final lUnit = UnitConverter.lengthUnit(widget.unitSystem, arabic: ar);
     return AlertDialog(
-      title: const Text('Body measurement'),
+      title: Text(ar ? 'قياس الجسم' : 'Body measurement'),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -229,7 +408,7 @@ class _MetricDialogState extends State<_MetricDialog> {
             children: [
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Date'),
+                title: Text(ar ? 'التاريخ' : 'Date'),
                 subtitle: Text('${_date.day}/${_date.month}/${_date.year}'),
                 trailing: const Icon(Icons.calendar_today),
                 onTap: _pickDate,
@@ -239,7 +418,9 @@ class _MetricDialogState extends State<_MetricDialog> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(labelText: 'Weight (kg)'),
+                decoration: InputDecoration(
+                  labelText: '${strings.weightLabel} ($wUnit)',
+                ),
                 validator: (value) => _positive(value, required: true),
               ),
               TextFormField(
@@ -247,7 +428,9 @@ class _MetricDialogState extends State<_MetricDialog> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(labelText: 'Body fat (%)'),
+                decoration: InputDecoration(
+                  labelText: '${strings.bodyFatLabel} (%)',
+                ),
                 validator: _bodyFatValidator,
               ),
               TextFormField(
@@ -255,8 +438,8 @@ class _MetricDialogState extends State<_MetricDialog> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'Muscle mass (kg)',
+                decoration: InputDecoration(
+                  labelText: '${strings.muscleLabel} ($wUnit)',
                 ),
                 validator: _positive,
               ),
@@ -265,12 +448,16 @@ class _MetricDialogState extends State<_MetricDialog> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(labelText: 'Waist (cm)'),
+                decoration: InputDecoration(
+                  labelText: '${ar ? 'محيط الخصر' : 'Waist'} ($lUnit)',
+                ),
                 validator: _positive,
               ),
               TextFormField(
                 controller: _notes,
-                decoration: const InputDecoration(labelText: 'Notes'),
+                decoration: InputDecoration(
+                  labelText: ar ? 'ملاحظات' : 'Notes',
+                ),
                 maxLines: 2,
               ),
             ],
@@ -280,24 +467,34 @@ class _MetricDialogState extends State<_MetricDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+          child: Text(strings.cancel),
         ),
         FilledButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
+            final rawWeight = double.parse(_weight.text);
+            final rawMuscle = double.tryParse(_muscle.text);
+            final rawWaist = double.tryParse(_waist.text);
             Navigator.pop(
               context,
               _MetricFormResult(
                 date: _date,
-                weightKg: double.parse(_weight.text),
+                weightKg: UnitConverter.displayToKg(
+                  rawWeight,
+                  widget.unitSystem,
+                ),
                 bodyFatPct: double.tryParse(_bodyFat.text),
-                muscleMassKg: double.tryParse(_muscle.text),
-                waistCm: double.tryParse(_waist.text),
+                muscleMassKg: rawMuscle == null
+                    ? null
+                    : UnitConverter.displayToKg(rawMuscle, widget.unitSystem),
+                waistCm: rawWaist == null
+                    ? null
+                    : UnitConverter.displayToCm(rawWaist, widget.unitSystem),
                 notes: _notes.text,
               ),
             );
           },
-          child: const Text('Save'),
+          child: Text(strings.save),
         ),
       ],
     );

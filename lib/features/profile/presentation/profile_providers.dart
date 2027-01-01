@@ -13,3 +13,8 @@ final currentProfileProvider = FutureProvider<Map<String, dynamic>?>((ref) {
   if (repository == null) return Future.value(null);
   return repository.getCurrentProfile();
 });
+
+final unitSystemProvider = Provider<String>((ref) {
+  final profile = ref.watch(currentProfileProvider).value;
+  return '${profile?['unit_system'] ?? 'metric'}';
+});

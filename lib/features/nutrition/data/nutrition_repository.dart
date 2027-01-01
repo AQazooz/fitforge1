@@ -471,6 +471,36 @@ class NutritionRepository {
     };
   }
 
+  Future<String> exportRecentLogsCsv({int days = 30}) async {
+    final userId = _userId;
+    final cutoff = DateTime.now().subtract(Duration(days: days));
+    final rows = await _client
+        .from('nutrition_logs')
+        .select(
+          'consumed_at, meal_type, food_name, calories, protein_g, carbs_g, fat_g, fiber_g, serving_size',
+        )
+        .eq('user_id', userId)
+        .gte('consumed_at', cutoff.toUtc().toIso8601String())
+        .order('consumed_at', ascending: false);
+    return nutritionToCsv(List<Map<String, dynamic>>.from(rows));
+  }
+
+  static String nutritionToCsv(List<Map<String, dynamic>> logs) {
+    final buf = StringBuffer(
+      'date,meal_type,food_name,serving_size,calories,protein_g,carbs_g,fat_g,fiber_g\n',
+    );
+    for (final row in logs) {
+      final date = '${row['consumed_at'] ?? ''}';
+      final meal = '${row['meal_type'] ?? 'snack'}';
+      final food = '${row['food_name'] ?? ''}'.replaceAll('"', '""');
+      final serving = '${row['serving_size'] ?? ''}'.replaceAll('"', '""');
+      buf.writeln(
+        '"$date","$meal","$food","$serving",${row['calories'] ?? 0},${row['protein_g'] ?? 0},${row['carbs_g'] ?? 0},${row['fat_g'] ?? 0},${row['fiber_g'] ?? 0}',
+      );
+    }
+    return buf.toString();
+  }
+
   static const mealLabels = <String, String>{
     'breakfast': 'Breakfast',
     'lunch': 'Lunch',

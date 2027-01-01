@@ -10,7 +10,9 @@ import '../../../app/responsive.dart';
 import '../../../core/config/env.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../nutrition/data/nutrition_repository.dart';
 import '../../workouts/data/progress_repository.dart';
+import '../../workouts/data/workout_repository.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -100,6 +102,172 @@ class SettingsPage extends ConsumerWidget {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      }
+    }
+  }
+
+  Future<void> _exportNutritionCsv(BuildContext context) async {
+    final strings = AppStrings.of(context);
+    final client = SupabaseConfig.client;
+    if (client == null || client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            strings.isArabic
+                ? 'سجّل الدخول لتصدير بيانات التغذية.'
+                : 'Sign in to export nutrition data.',
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      final csv = await NutritionRepository(client).exportRecentLogsCsv();
+      await Clipboard.setData(ClipboardData(text: csv));
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            strings.isArabic ? 'تصدير التغذية (CSV)' : 'Export nutrition (CSV)',
+          ),
+          content: SingleChildScrollView(
+            child: SelectableText(
+              csv.length > 1500 ? '${csv.substring(0, 1500)}\n...' : csv,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(strings.done),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      }
+    }
+  }
+
+  Future<void> _importWorkoutCsv(BuildContext context) async {
+    final strings = AppStrings.of(context);
+    final client = SupabaseConfig.client;
+    if (client == null || client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            strings.isArabic
+                ? 'سجّل الدخول لاستيراد ملف CSV.'
+                : 'Sign in to import CSV workouts.',
+          ),
+        ),
+      );
+      return;
+    }
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          strings.isArabic
+              ? 'استيراد تمارين CSV (Hevy / Strong)'
+              : 'Import workout CSV',
+        ),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: controller,
+            maxLines: 7,
+            decoration: InputDecoration(
+              labelText: strings.isArabic
+                  ? 'الصق بيانات CSV هنا (exercise,set_number,weight_kg,reps)'
+                  : 'Paste CSV (exercise,set_number,weight_kg,reps)',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: Text(strings.isArabic ? 'استيراد' : 'Import'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (raw == null || raw.trim().isEmpty) return;
+
+    final parsed = WorkoutCsvImporter.parseCsv(raw);
+    if (parsed.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isArabic
+                  ? 'لم يتم العثور على جولات صالحة في النص.'
+                  : 'No valid sets found in CSV.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    try {
+      final repo = WorkoutRepository(client);
+      final catalog = await repo.getExerciseCatalog();
+      final byName = <String, String>{
+        for (final ex in catalog)
+          '${ex['name']}'.trim().toLowerCase(): ex['id'] as String,
+      };
+      final sessionId = await repo.startSession();
+      var importedCount = 0;
+      for (final row in parsed) {
+        final key = row.exerciseName.trim().toLowerCase();
+        var exId = byName[key];
+        if (exId == null) {
+          exId = await repo.createCustomExercise(
+            name: row.exerciseName,
+            muscleGroup: 'full_body',
+            equipment: 'other',
+          );
+          byName[key] = exId;
+        }
+        await repo.logSet(
+          workoutLogId: sessionId,
+          exerciseId: exId,
+          setNumber: row.setNumber,
+          weightKg: row.weightKg,
+          reps: row.reps,
+          rir: row.rir,
+        );
+        importedCount++;
+      }
+      await repo.completeSession(sessionId, notes: 'Imported via CSV');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isArabic
+                  ? 'تم استيراد $importedCount جولة بنجاح.'
+                  : 'Imported $importedCount sets into workout history.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Import failed: $error')));
       }
     }
   }
@@ -216,6 +384,34 @@ class SettingsPage extends ConsumerWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => _exportWorkoutsCsv(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.restaurant_menu_outlined,
+                      color: FitForgeColors.mint,
+                    ),
+                    title: Text(
+                      isArabic
+                          ? 'تصدير التغذية (CSV)'
+                          : 'Export nutrition (CSV)',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _exportNutritionCsv(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.upload_file_outlined,
+                      color: FitForgeColors.lime,
+                    ),
+                    title: Text(
+                      isArabic
+                          ? 'استيراد تمارين CSV (Strong / Hevy)'
+                          : 'Import workout CSV',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _importWorkoutCsv(context),
                   ),
                 ],
               ),

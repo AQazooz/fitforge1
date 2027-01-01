@@ -602,27 +602,31 @@ class _DemoWorkoutsState extends State<_DemoWorkouts> {
                     ),
                     PopupMenuButton<String>(
                       onSelected: (v) => setState(() => _setType = v),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'working', child: Text('Normal')),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'working',
+                          child: Text(ar ? 'عادي' : 'Normal'),
+                        ),
                         PopupMenuItem(
                           value: 'warmup',
-                          child: Text('Warmup (W)'),
+                          child: Text(ar ? 'إحماء (W)' : 'Warmup (W)'),
                         ),
                         PopupMenuItem(
                           value: 'drop',
-                          child: Text('Drop set (D)'),
+                          child: Text(ar ? 'دروب سيت (D)' : 'Drop set (D)'),
                         ),
                         PopupMenuItem(
                           value: 'failure',
-                          child: Text('Failure (F)'),
+                          child: Text(ar ? 'فشل عضلي (F)' : 'Failure (F)'),
                         ),
                       ],
                       child: Chip(
-                        label: Text(
-                          _setType == 'working'
-                              ? (ar ? 'جولة أساسية' : 'Working set')
-                              : _setType.toUpperCase(),
-                        ),
+                        label: Text(switch (_setType) {
+                          'warmup' => ar ? 'إحماء (W)' : 'WARMUP',
+                          'drop' => ar ? 'دروب سيت (D)' : 'DROP',
+                          'failure' => ar ? 'فشل عضلي (F)' : 'FAILURE',
+                          _ => ar ? 'جولة أساسية' : 'Working set',
+                        }),
                       ),
                     ),
                   ],
