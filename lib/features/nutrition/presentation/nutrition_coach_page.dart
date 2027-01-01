@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
+import '../../../core/config/supabase_config.dart';
 import '../data/nutrition_intelligence.dart';
 import '../data/nutrition_repository.dart';
 
@@ -21,18 +21,25 @@ class _CoachBundle {
 }
 
 class _NutritionCoachPageState extends State<NutritionCoachPage> {
-  late final NutritionRepository _repository;
+  NutritionRepository? _repository;
   late Future<_CoachBundle> _bundle;
 
   @override
   void initState() {
     super.initState();
-    _repository = NutritionRepository(Supabase.instance.client);
-    _bundle = _buildRecommendation();
+    final client = SupabaseConfig.client;
+    if (client != null) {
+      _repository = NutritionRepository(client);
+      _bundle = _buildRecommendation();
+    } else {
+      _bundle = Future.error(StateError('Supabase is not configured.'));
+    }
   }
 
   Future<_CoachBundle> _buildRecommendation() async {
-    final context = await _repository.loadNutritionContext();
+    final repo = _repository;
+    if (repo == null) throw StateError('Supabase is not configured.');
+    final context = await repo.loadNutritionContext();
     final profile = context['profile'] as Map<String, dynamic>;
     final recommendation = NutritionIntelligence.calculate(
       profile: profile,
@@ -40,7 +47,7 @@ class _NutritionCoachPageState extends State<NutritionCoachPage> {
     );
     AdaptiveNutritionReview? adaptive;
     try {
-      final history = await _repository.loadAdaptiveHistory();
+      final history = await repo.loadAdaptiveHistory();
       final current =
           (history['currentTarget'] as num?)?.toInt() ??
           recommendation.calories;
@@ -57,8 +64,10 @@ class _NutritionCoachPageState extends State<NutritionCoachPage> {
   }
 
   Future<void> _apply(NutritionRecommendation recommendation) async {
+    final repo = _repository;
+    if (repo == null) return;
     try {
-      await _repository.saveTarget(
+      await repo.saveTarget(
         effectiveFrom: DateTime.now(),
         calories: recommendation.calories,
         proteinG: recommendation.proteinG,

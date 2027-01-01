@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 
+import 'transitions.dart';
+
 abstract final class FitForgeColors {
-  static const background = Color(0xFF090D0B);
-  static const surface = Color(0xFF111713);
-  static const surfaceStrong = Color(0xFF182019);
-  static const lime = Color(0xFFB7F34A);
-  static const mint = Color(0xFF6DE8A2);
-  static const text = Color(0xFFF4F7F2);
-  static const muted = Color(0xFF9BA89E);
-  static const outline = Color(0xFF29342C);
+  // Calm obsidian slate architecture with layered elevation (Whoop / Bevel / Hevy inspired).
+  static const background = Color(0xFF0A0E12);
+  static const surface = Color(0xFF121820);
+  static const surfaceStrong = Color(0xFF19222C);
+  static const lime = Color(0xFFA6F556);
+  static const mint = Color(0xFF5EEAD4);
+  static const coral = Color(0xFFFB7185);
+  static const amber = Color(0xFFFBBF24);
+  static const text = Color(0xFFF1F5F9);
+  static const muted = Color(0xFF94A3B8);
+  static const outline = Color(0xFF222D3A);
 }
 
 abstract final class FitForgeTheme {
@@ -21,7 +26,9 @@ abstract final class FitForgeTheme {
         ).copyWith(
           primary: FitForgeColors.lime,
           secondary: FitForgeColors.mint,
-          onPrimary: const Color(0xFF172000),
+          tertiary: FitForgeColors.amber,
+          onPrimary: const Color(0xFF101C04),
+          onSecondary: const Color(0xFF041C1A),
           surface: FitForgeColors.surface,
           onSurface: FitForgeColors.text,
           outline: FitForgeColors.outline,
@@ -32,6 +39,16 @@ abstract final class FitForgeTheme {
       brightness: Brightness.dark,
       colorScheme: scheme,
       scaffoldBackgroundColor: FitForgeColors.background,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: FitForgePageTransitionsBuilder(),
+          TargetPlatform.iOS: FitForgePageTransitionsBuilder(),
+          TargetPlatform.windows: FitForgePageTransitionsBuilder(),
+          TargetPlatform.macOS: FitForgePageTransitionsBuilder(),
+          TargetPlatform.linux: FitForgePageTransitionsBuilder(),
+          TargetPlatform.fuchsia: FitForgePageTransitionsBuilder(),
+        },
+      ),
     );
 
     return base.copyWith(
@@ -40,26 +57,39 @@ abstract final class FitForgeTheme {
         displayColor: FitForgeColors.text,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: FitForgeColors.background,
+        foregroundColor: FitForgeColors.text,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        centerTitle: false,
       ),
       cardTheme: CardThemeData(
         color: FitForgeColors.surface,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: FitForgeColors.outline),
         ),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: FitForgeColors.surfaceStrong,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: FitForgeColors.outline),
+        ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: FitForgeColors.surfaceStrong,
+        side: const BorderSide(color: FitForgeColors.outline),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: FitForgeColors.surface,
+        fillColor: FitForgeColors.surfaceStrong,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 17,
+          horizontal: 16,
+          vertical: 16,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -73,27 +103,42 @@ abstract final class FitForgeTheme {
           borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: FitForgeColors.lime, width: 1.5),
         ),
-        errorMaxLines: 3,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 54),
+          minimumSize: const Size(0, 52),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
       ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 46),
+          side: const BorderSide(color: FitForgeColors.outline),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: FitForgeColors.lime,
+        linearTrackColor: FitForgeColors.surfaceStrong,
+        linearMinHeight: 7,
+        borderRadius: BorderRadius.all(Radius.circular(999)),
+      ),
       focusColor: FitForgeColors.lime,
-      hoverColor: const Color(0x223B5215),
-      splashColor: const Color(0x335F8A21),
-      visualDensity: VisualDensity.standard,
+      hoverColor: const Color(0x1EA6F556),
+      splashColor: const Color(0x285EEAD4),
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: FitForgeColors.surface,
-        indicatorColor: Color(0xFF2C3B18),
-        labelTextStyle: WidgetStatePropertyAll(
-          TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-        ),
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: Color(0xFF1D2D22),
+      ),
+      navigationRailTheme: const NavigationRailThemeData(
+        backgroundColor: FitForgeColors.surface,
+        indicatorColor: Color(0xFF1D2D22),
       ),
       dividerTheme: const DividerThemeData(color: FitForgeColors.outline),
     );

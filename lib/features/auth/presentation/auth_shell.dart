@@ -28,12 +28,12 @@ class AuthShell extends StatelessWidget {
           const Positioned(
             right: -140,
             top: -180,
-            child: _Glow(size: 430, color: Color(0x2935E878)),
+            child: _Glow(size: 430, color: Color(0x205EEAD4)),
           ),
           const Positioned(
             left: -180,
             bottom: -210,
-            child: _Glow(size: 460, color: Color(0x1FB7F34A)),
+            child: _Glow(size: 460, color: Color(0x18A6F556)),
           ),
           SafeArea(
             child: Column(

@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/config/supabase_config.dart';
 import '../core/config/env.dart';
 import 'locale_provider.dart';
+import 'transitions.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/register_page.dart';
 import '../features/biometrics/presentation/biometrics_page.dart';
@@ -77,41 +78,107 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       );
     },
     routes: [
-      GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+          state: state,
+          child: const LoginPage(),
+        ),
+      ),
       if (AppEnv.demoMode)
         GoRoute(
           path: '/demo',
-          builder: (_, _) => Consumer(
-            builder: (context, ref, _) {
-              final isArabic = ref.watch(localeProvider).languageCode == 'ar';
-              return DemoPreviewPage(
-                arabic: isArabic,
-                onToggleLanguage: () =>
-                    ref.read(localeProvider.notifier).toggle(),
-              );
-            },
+          pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+            state: state,
+            child: Consumer(
+              builder: (context, ref, _) {
+                final isArabic = ref.watch(localeProvider).languageCode == 'ar';
+                return DemoPreviewPage(
+                  arabic: isArabic,
+                  onToggleLanguage: () =>
+                      ref.read(localeProvider.notifier).toggle(),
+                );
+              },
+            ),
           ),
         ),
-      GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
+      GoRoute(
+        path: '/register',
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const RegisterPage(),
+        ),
+      ),
       GoRoute(
         path: '/profile-setup',
-        builder: (_, _) => const ProfileSetupPage(),
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const ProfileSetupPage(),
+        ),
       ),
       GoRoute(
         path: '/profile',
-        builder: (_, _) => const ProfileSetupPage(editing: true),
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const ProfileSetupPage(editing: true),
+        ),
       ),
-      GoRoute(path: '/home', builder: (_, _) => const HomePage()),
-      GoRoute(path: '/workouts', builder: (_, _) => const WorkoutsPage()),
-      GoRoute(path: '/progress', builder: (_, _) => const ProgressPage()),
-      GoRoute(path: '/nutrition', builder: (_, _) => const NutritionPage()),
+      GoRoute(
+        path: '/home',
+        pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+          state: state,
+          child: const HomePage(),
+        ),
+      ),
+      GoRoute(
+        path: '/workouts',
+        pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+          state: state,
+          child: const WorkoutsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/progress',
+        pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+          state: state,
+          child: const ProgressPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/nutrition',
+        pageBuilder: (_, state) => FitForgePageTransitions.fadeThrough(
+          state: state,
+          child: const NutritionPage(),
+        ),
+      ),
       GoRoute(
         path: '/nutrition-coach',
-        builder: (_, _) => const NutritionCoachPage(),
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const NutritionCoachPage(),
+        ),
       ),
-      GoRoute(path: '/foods', builder: (_, _) => const FoodSearchPage()),
-      GoRoute(path: '/biometrics', builder: (_, _) => const BiometricsPage()),
-      GoRoute(path: '/settings', builder: (_, _) => const SettingsPage()),
+      GoRoute(
+        path: '/foods',
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const FoodSearchPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/biometrics',
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const BiometricsPage(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings',
+        pageBuilder: (_, state) => FitForgePageTransitions.sharedAxis(
+          state: state,
+          child: const SettingsPage(),
+        ),
+      ),
     ],
     errorBuilder: (_, state) => Scaffold(
       body: Center(

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
 import '../../../app/unit_converter.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../profile/presentation/profile_providers.dart';
 import '../data/biometrics_repository.dart';
 
@@ -17,19 +17,30 @@ class BiometricsPage extends ConsumerStatefulWidget {
 }
 
 class _BiometricsPageState extends ConsumerState<BiometricsPage> {
-  late final BiometricsRepository _repository;
+  BiometricsRepository? _repository;
   late Future<List<Map<String, dynamic>>> _history;
 
   @override
   void initState() {
     super.initState();
-    _repository = BiometricsRepository(Supabase.instance.client);
-    _history = _repository.getHistory();
+    final client = SupabaseConfig.client;
+    if (client != null) {
+      _repository = BiometricsRepository(client);
+      _history = _repository!.getHistory();
+    } else {
+      _history = Future.error(StateError('Supabase is not configured.'));
+    }
   }
 
-  void _refresh() => setState(() => _history = _repository.getHistory());
+  void _refresh() {
+    final repo = _repository;
+    if (repo == null) return;
+    setState(() => _history = repo.getHistory());
+  }
 
   Future<void> _addOrEdit({Map<String, dynamic>? existing}) async {
+    final repo = _repository;
+    if (repo == null) return;
     final unitSystem = ref.read(unitSystemProvider);
     final result = await showDialog<_MetricFormResult>(
       context: context,
@@ -39,7 +50,7 @@ class _BiometricsPageState extends ConsumerState<BiometricsPage> {
 
     try {
       if (existing == null) {
-        await _repository.addMeasurement(
+        await repo.addMeasurement(
           measuredAt: result.date,
           weightKg: result.weightKg,
           bodyFatPct: result.bodyFatPct,
@@ -48,7 +59,7 @@ class _BiometricsPageState extends ConsumerState<BiometricsPage> {
           notes: result.notes,
         );
       } else {
-        await _repository.updateMeasurement(
+        await repo.updateMeasurement(
           id: existing['id'] as String,
           measuredAt: result.date,
           weightKg: result.weightKg,
@@ -70,6 +81,8 @@ class _BiometricsPageState extends ConsumerState<BiometricsPage> {
   }
 
   Future<void> _deleteMeasurement(String id) async {
+    final repo = _repository;
+    if (repo == null) return;
     final strings = AppStrings.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -89,7 +102,7 @@ class _BiometricsPageState extends ConsumerState<BiometricsPage> {
     );
     if (confirmed != true) return;
     try {
-      await _repository.deleteMeasurement(id);
+      await repo.deleteMeasurement(id);
       _refresh();
     } catch (error) {
       if (mounted) {
