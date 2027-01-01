@@ -71,6 +71,26 @@ void main() {
     await tester.tap(find.text('Training plan'));
     await tester.pumpAndSettle();
     expect(find.text('Your training plans'), findsOneWidget);
+    expect(find.text('Barbell Bench Press'), findsOneWidget);
+    expect(find.text('PR'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.calculate_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Barbell plate calculator'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Nutrition'));
+    await tester.pumpAndSettle();
+    expect(find.text('560 kcal left'), findsOneWidget);
+    await tester.tap(find.text('Copy yesterday'));
+    await tester.pumpAndSettle();
+    expect(find.text('140 kcal left'), findsOneWidget);
+
+    await tester.tap(find.text('Progress'));
+    await tester.pumpAndSettle();
+    expect(find.text('14-day consistency'), findsOneWidget);
+    expect(find.text('30-day muscle distribution'), findsOneWidget);
 
     addTearDown(() => tester.binding.setSurfaceSize(null));
   });
