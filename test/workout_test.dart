@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:fitforge/app/fitforge_theme.dart';
+import 'package:fitforge/app/unit_converter.dart';
 import 'package:fitforge/features/workouts/data/workout_repository.dart';
 import 'package:fitforge/features/workouts/presentation/workouts_page.dart';
 
@@ -299,5 +300,25 @@ void main() {
       ),
       throwsA(isA<StateError>()),
     );
+  });
+
+  test('UnitConverter converts kg/lb and cm/in cleanly', () {
+    expect(UnitConverter.kgToDisplay(100, 'metric'), 100);
+    expect(UnitConverter.kgToDisplay(100, 'imperial'), closeTo(220.46, 0.05));
+    expect(UnitConverter.displayToKg(220.46, 'imperial'), closeTo(100, 0.05));
+    expect(UnitConverter.cmToDisplay(178, 'imperial'), closeTo(70.08, 0.05));
+    expect(UnitConverter.weightUnit('imperial', arabic: true), 'رطل');
+  });
+
+  test('WorkoutCsvImporter parses FitForge/Strong/Hevy CSV rows accurately', () {
+    const sample =
+        'exercise,set_number,weight_kg,reps,rir\n"Barbell Bench Press",1,80,8,2\nSquat,2,100,5,\n';
+    final rows = WorkoutCsvImporter.parseCsv(sample);
+    expect(rows.length, 2);
+    expect(rows.first.exerciseName, 'Barbell Bench Press');
+    expect(rows.first.weightKg, 80);
+    expect(rows.first.reps, 8);
+    expect(rows[1].exerciseName, 'Squat');
+    expect(rows[1].setNumber, 2);
   });
 }

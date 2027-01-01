@@ -191,4 +191,27 @@ void main() {
       );
     },
   );
+
+  test('NutritionRepository formats nutrition logs cleanly as CSV', () {
+    final csv = NutritionRepository.nutritionToCsv([
+      {
+        'consumed_at': '2026-08-28T12:00:00Z',
+        'meal_type': 'lunch',
+        'food_name': 'Chicken Kabsa',
+        'serving_size': '250 g',
+        'calories': 395,
+        'protein_g': 29,
+        'carbs_g': 44,
+        'fat_g': 11,
+        'fiber_g': 2.5,
+      },
+    ]);
+    expect(
+      csv,
+      contains(
+        'date,meal_type,food_name,serving_size,calories,protein_g,carbs_g,fat_g,fiber_g',
+      ),
+    );
+    expect(csv, contains('"Chicken Kabsa","250 g",395,29,44,11,2.5'));
+  });
 }

@@ -172,6 +172,21 @@ class ProgressPage extends ConsumerWidget {
           ),
         ),
         actions: [
+          if (session['id'] is String)
+            TextButton(
+              onPressed: () async {
+                final repo = ref.read(workoutRepositoryProvider);
+                Navigator.pop(dialogContext);
+                if (repo == null) return;
+                await repo.deleteSession(session['id'] as String);
+                ref.invalidate(progressBundleProvider);
+                ref.invalidate(recentWorkoutSessionsProvider);
+              },
+              child: Text(
+                strings.delete,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           if (sets.isNotEmpty)
             TextButton.icon(
               onPressed: () async {
@@ -304,24 +319,26 @@ class ProgressPage extends ConsumerWidget {
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: [
-                  const FitForgeSectionTitle(
-                    title: 'Your progress',
-                    subtitle: 'Training consistency, volume, and body trends.',
+                  FitForgeSectionTitle(
+                    title: strings.yourProgressTitle,
+                    subtitle: strings.yourProgressSubtitle,
                   ),
                   const SizedBox(height: 18),
                   Row(
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Completed sessions',
+                          label: strings.completedSessionsLabel,
                           value: '${summary.completedSessions}',
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _StatCard(
-                          label: 'Last 7 days',
-                          value: '${adherence.sessionsLast7Days} sessions',
+                          label: strings.last7DaysLabel,
+                          value: strings.isArabic
+                              ? '${adherence.sessionsLast7Days} جلسات'
+                              : '${adherence.sessionsLast7Days} sessions',
                         ),
                       ),
                     ],
@@ -331,17 +348,17 @@ class ProgressPage extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: _StatCard(
-                          label: 'Total volume',
+                          label: strings.totalVolumeLabel,
                           value:
-                              '${summary.totalVolumeKg.toStringAsFixed(0)} kg',
+                              '${summary.totalVolumeKg.toStringAsFixed(0)} ${strings.isArabic ? 'كغ' : 'kg'}',
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _StatCard(
-                          label: 'Best est. 1RM',
+                          label: strings.bestEst1RmLabel,
                           value:
-                              '${summary.bestEstimated1RmKg.toStringAsFixed(1)} kg',
+                              '${summary.bestEstimated1RmKg.toStringAsFixed(1)} ${strings.isArabic ? 'كغ' : 'kg'}',
                         ),
                       ),
                     ],
@@ -487,6 +504,7 @@ class _BodyTrendCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -497,7 +515,7 @@ class _BodyTrendCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Body weight trend',
+                  strings.isArabic ? 'اتجاه وزن الجسم' : 'Body weight trend',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -505,31 +523,42 @@ class _BodyTrendCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onAddMeasurement,
                   icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Log'),
+                  label: Text(strings.isArabic ? 'تسجيل' : 'Log'),
                 ),
               ],
             ),
             if (trend.points.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'No body measurements recorded yet.',
-                  style: TextStyle(color: FitForgeColors.muted),
+                  strings.isArabic
+                      ? 'لا توجد قياسات جسم مسجلة بعد.'
+                      : 'No body measurements recorded yet.',
+                  style: const TextStyle(color: FitForgeColors.muted),
                 ),
               )
             else ...[
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    '${trend.latestWeightKg!.toStringAsFixed(1)} kg',
+                    '${trend.latestWeightKg!.toStringAsFixed(1)} ${strings.isArabic ? 'كغ' : 'kg'}',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Chip(label: Text('Prev: $deltaLabel')),
-                  const SizedBox(width: 8),
-                  Chip(label: Text('Start: $baselineLabel')),
+                  Chip(
+                    label: Text(
+                      '${strings.isArabic ? 'السابق' : 'Prev'}: $deltaLabel',
+                    ),
+                  ),
+                  Chip(
+                    label: Text(
+                      '${strings.isArabic ? 'البداية' : 'Start'}: $baselineLabel',
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -562,6 +591,7 @@ class _VolumeTrendCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -572,22 +602,26 @@ class _VolumeTrendCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Session volume trend',
+                  strings.isArabic
+                      ? 'اتجاه حجم الجلسات'
+                      : 'Session volume trend',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 Text(
-                  'Last change: $latestDeltaLabel',
+                  '${strings.isArabic ? 'آخر تغيير' : 'Last change'}: $latestDeltaLabel',
                   style: const TextStyle(color: FitForgeColors.muted),
                 ),
               ],
             ),
             const SizedBox(height: 14),
             if (volumes.isEmpty)
-              const Text(
-                'Complete workouts to see session volume bars.',
-                style: TextStyle(color: FitForgeColors.muted),
+              Text(
+                strings.isArabic
+                    ? 'أكمل جلسات التمرين لعرض الأعمدة.'
+                    : 'Complete workouts to see session volume bars.',
+                style: const TextStyle(color: FitForgeColors.muted),
               )
             else
               SizedBox(height: 84, child: _VolumeBarRow(volumes: volumes)),
