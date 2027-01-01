@@ -229,4 +229,75 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  test(
+    'SmartWorkoutGenerator filters equipment, avoids fatigue, and diversifies muscles',
+    () {
+      final catalog = [
+        {
+          'id': '1',
+          'name': 'Bench Press',
+          'muscle_group': 'chest',
+          'equipment': 'barbell',
+        },
+        {
+          'id': '2',
+          'name': 'Dumbbell Fly',
+          'muscle_group': 'chest',
+          'equipment': 'dumbbell',
+        },
+        {
+          'id': '3',
+          'name': 'Lat Pulldown',
+          'muscle_group': 'upper_back',
+          'equipment': 'cable',
+        },
+        {
+          'id': '4',
+          'name': 'Goblet Squat',
+          'muscle_group': 'legs',
+          'equipment': 'dumbbell',
+        },
+        {
+          'id': '5',
+          'name': 'Lateral Raise',
+          'muscle_group': 'shoulders',
+          'equipment': 'dumbbell',
+        },
+      ];
+
+      final dumbbellOnly = SmartWorkoutGenerator.generateSessionExercises(
+        catalog: catalog,
+        equipmentFilter: 'dumbbell',
+        fatiguedMuscles: {'chest'},
+        maxExercises: 2,
+      );
+      expect(dumbbellOnly.length, 2);
+      expect(
+        dumbbellOnly.every(
+          (e) => (e['exercises'] as Map)['equipment'] == 'dumbbell',
+        ),
+        isTrue,
+      );
+      expect(
+        dumbbellOnly.any(
+          (e) => (e['exercises'] as Map)['muscle_group'] == 'chest',
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('WorkoutRepository enforces auth on createCustomExercise', () async {
+    final client = SupabaseClient('https://example.supabase.co', 'test-key');
+    final repo = WorkoutRepository(client);
+    await expectLater(
+      repo.createCustomExercise(
+        name: 'Landmine Press',
+        muscleGroup: 'chest',
+        equipment: 'barbell',
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
 }

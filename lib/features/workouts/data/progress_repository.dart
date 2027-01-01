@@ -12,7 +12,7 @@ class ProgressRepository {
     final data = await _client
         .from('workout_logs')
         .select(
-          'id, started_at, completed_at, notes, workout_plans(name), workout_log_sets(set_number, reps, weight_kg, rir, exercise_id, exercises(name, muscle_group))',
+          'id, started_at, completed_at, duration_seconds, notes, workout_plans(name), workout_log_sets(set_number, reps, weight_kg, rir, set_type, superset_group, exercise_id, exercises(name, muscle_group, equipment))',
         )
         .eq('user_id', userId)
         .order('started_at', ascending: false)
@@ -398,6 +398,86 @@ class ProgressSummary {
               : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}',
         )
         .join(' ');
+  }
+
+  static List<double> exercise1RmSeries(
+    List<Map<String, dynamic>> sets,
+    String exerciseName,
+  ) {
+    final bySessionDate = <String, ({DateTime date, double best1Rm})>{};
+    for (final raw in sets) {
+      final ex = raw['exercises'];
+      final name = ex is Map<String, dynamic>
+          ? (ex['name'] as String?)?.trim()
+          : null;
+      if (name != exerciseName) continue;
+      final reps = (raw['reps'] as num?)?.toDouble();
+      final weight = (raw['weight_kg'] as num?)?.toDouble();
+      final log = raw['workout_logs'];
+      final dateStr = log is Map<String, dynamic>
+          ? (log['completed_at'] ?? log['started_at']) as String?
+          : null;
+      final date = dateStr == null ? null : DateTime.tryParse(dateStr);
+      if (reps == null ||
+          reps <= 0 ||
+          weight == null ||
+          weight <= 0 ||
+          date == null) {
+        continue;
+      }
+      final est1Rm = reps == 1 ? weight : weight * (1 + reps / 30);
+      final dayKey = '${date.year}-${date.month}-${date.day}';
+      final prev = bySessionDate[dayKey];
+      if (prev == null || est1Rm > prev.best1Rm) {
+        bySessionDate[dayKey] = (date: date, best1Rm: est1Rm);
+      }
+    }
+    final ordered = bySessionDate.values.toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    return ordered.map((e) => e.best1Rm).toList();
+  }
+
+  static Set<int> monthlyTrainingDays(
+    List<Map<String, dynamic>> history, {
+    required int year,
+    required int month,
+  }) {
+    final days = <int>{};
+    for (final session in history) {
+      final raw = session['completed_at'] as String?;
+      if (raw == null) continue;
+      final dt = DateTime.tryParse(raw)?.toLocal();
+      if (dt != null && dt.year == year && dt.month == month) {
+        days.add(dt.day);
+      }
+    }
+    return days;
+  }
+
+  static String workoutsToCsv(List<Map<String, dynamic>> history) {
+    final buf = StringBuffer(
+      'date,plan,exercise,set_number,weight_kg,reps,rir,set_type\n',
+    );
+    for (final session in history) {
+      final date = '${session['completed_at'] ?? session['started_at'] ?? ''}';
+      final plan = session['workout_plans'];
+      final planName = plan is Map<String, dynamic>
+          ? '${plan['name'] ?? 'Session'}'
+          : 'Session';
+      final rawSets = session['workout_log_sets'];
+      if (rawSets is! List) continue;
+      for (final raw in rawSets) {
+        if (raw is! Map<String, dynamic>) continue;
+        final ex = raw['exercises'];
+        final exName = ex is Map<String, dynamic>
+            ? '${ex['name'] ?? 'Exercise'}'
+            : 'Exercise';
+        buf.writeln(
+          '"${date.replaceAll('"', '""')}","${planName.replaceAll('"', '""')}","${exName.replaceAll('"', '""')}",${raw['set_number'] ?? ''},${raw['weight_kg'] ?? ''},${raw['reps'] ?? ''},${raw['rir'] ?? ''},"${raw['set_type'] ?? 'working'}"',
+        );
+      }
+    }
+    return buf.toString();
   }
 }
 

@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
 import '../../../core/config/supabase_config.dart';
 import '../data/workout_repository.dart';
@@ -134,24 +136,151 @@ class WorkoutsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _startQuickWorkout(BuildContext context, WidgetRef ref) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final sessionId = await repo.startSession();
+      if (!context.mounted) return;
+      final strings = AppStrings.of(context);
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => WorkoutSessionPage(
+            sessionId: sessionId,
+            dayTitle: strings.quickWorkout,
+            exercises: const [],
+          ),
+        ),
+      );
+      ref.invalidate(recentWorkoutSessionsProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start workout: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _launchSmartGenerator(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final strings = AppStrings.of(context);
+    final config =
+        await showDialog<({String focus, String equipment, int count})>(
+          context: context,
+          builder: (_) => _SmartGeneratorDialog(strings: strings),
+        );
+    if (config == null) return;
+    try {
+      final catalog = await repo.getExerciseCatalog();
+      final exercises = SmartWorkoutGenerator.generateSessionExercises(
+        catalog: catalog,
+        focus: config.focus,
+        equipmentFilter: config.equipment,
+        maxExercises: config.count,
+      );
+      if (exercises.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                strings.isArabic
+                    ? 'لا توجد تمارين مطابقة للفلتر المختار.'
+                    : 'No exercises matched your filter.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      final sessionId = await repo.startSession();
+      if (!context.mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => WorkoutSessionPage(
+            sessionId: sessionId,
+            dayTitle: strings.smartWorkoutGenerator,
+            exercises: exercises,
+          ),
+        ),
+      );
+      ref.invalidate(recentWorkoutSessionsProvider);
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not generate workout: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _createCustomExercise(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final strings = AppStrings.of(context);
+    final result =
+        await showDialog<
+          ({String name, String muscle, String equipment, String instructions})
+        >(
+          context: context,
+          builder: (_) => _CreateCustomExerciseDialog(strings: strings),
+        );
+    if (result == null) return;
+    try {
+      await repo.createCustomExercise(
+        name: result.name,
+        muscleGroup: result.muscle,
+        equipment: result.equipment,
+        instructions: result.instructions,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isArabic
+                  ? 'تم حفظ التمرين المخصص في مكتبتك.'
+                  : 'Custom exercise added to your catalog.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not create exercise: $error')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final plans = ref.watch(workoutPlansProvider);
     final recentSessions = ref.watch(recentWorkoutSessionsProvider);
+    final strings = AppStrings.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Training')),
+      appBar: AppBar(title: Text(strings.workoutsTitle)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _createOrEditPlan(context, ref),
         icon: const Icon(Icons.add),
-        label: const Text('New plan'),
+        label: Text(strings.newPlan),
       ),
       body: plans.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(
           child: FilledButton(
             onPressed: () => ref.invalidate(workoutPlansProvider),
-            child: const Text('Retry'),
+            child: Text(strings.retry),
           ),
         ),
         data: (items) => RefreshIndicator(
@@ -165,10 +294,31 @@ class WorkoutsPage extends ConsumerWidget {
               shrinkWrap: true,
               physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                const FitForgeSectionTitle(
-                  title: 'Your training plans',
-                  subtitle:
-                      'Build consistency with a plan that fits your week.',
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () => _startQuickWorkout(context, ref),
+                      icon: const Icon(Icons.bolt_rounded),
+                      label: Text(strings.quickWorkout),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _launchSmartGenerator(context, ref),
+                      icon: const Icon(Icons.auto_awesome_rounded),
+                      label: Text(strings.smartWorkoutGenerator),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _createCustomExercise(context, ref),
+                      icon: const Icon(Icons.add_circle_outline),
+                      label: Text(strings.createCustomExercise),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                FitForgeSectionTitle(
+                  title: strings.yourTrainingPlans,
+                  subtitle: strings.stayConsistentPlan,
                 ),
                 const SizedBox(height: 18),
                 ...items.map(
@@ -757,6 +907,8 @@ class _SetFieldGroup {
   final TextEditingController weight;
   final TextEditingController reps;
   final TextEditingController rir;
+  String setType = 'working';
+  String? supersetGroup;
   bool done = false;
 
   void dispose() {
@@ -767,11 +919,14 @@ class _SetFieldGroup {
 }
 
 class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
+  late final List<Map<String, dynamic>> _sessionExercises;
   final Map<String, List<_SetFieldGroup>> _fields = {};
   final _notesController = TextEditingController();
   Map<String, ExerciseHistorySnapshot> _snapshots = const {};
   bool _saving = false;
 
+  Timer? _elapsedTimer;
+  int _elapsedSeconds = 0;
   Timer? _restTimer;
   int _restRemainingSeconds = 0;
   int _restTargetSeconds = 90;
@@ -780,18 +935,51 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   @override
   void initState() {
     super.initState();
-    for (final item in widget.exercises) {
+    _sessionExercises = List<Map<String, dynamic>>.from(widget.exercises);
+    for (final item in _sessionExercises) {
       final id = item['exercise_id'] as String;
       final count = (item['sets'] as num?)?.toInt() ?? 1;
       _fields[id] = List.generate(count, (_) => _SetFieldGroup());
     }
-    Future.microtask(_loadHistory);
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _elapsedSeconds++);
+    });
+    Future.microtask(_loadHistoryAndDraft);
   }
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadHistoryAndDraft() async {
+    final draft = await WorkoutDraftStore.loadDraft(widget.sessionId);
+    if (draft != null && mounted) {
+      setState(() {
+        final notes = draft['notes'] as String?;
+        if (notes != null) _notesController.text = notes;
+        final setsMap = draft['sets'];
+        if (setsMap is Map) {
+          for (final entry in setsMap.entries) {
+            final exId = '${entry.key}';
+            final rawList = entry.value;
+            if (rawList is! List) continue;
+            final list = _fields[exId];
+            if (list == null) continue;
+            for (var i = 0; i < rawList.length; i++) {
+              final row = rawList[i];
+              if (row is! Map) continue;
+              if (i >= list.length) list.add(_SetFieldGroup());
+              list[i].weight.text = '${row['weight'] ?? ''}';
+              list[i].reps.text = '${row['reps'] ?? ''}';
+              list[i].rir.text = '${row['rir'] ?? ''}';
+              list[i].setType = '${row['set_type'] ?? 'working'}';
+              final ss = row['superset'] as String?;
+              list[i].supersetGroup = ss;
+            }
+          }
+        }
+      });
+    }
+
     final repo = ref.read(workoutRepositoryProvider);
     if (repo == null) return;
-    final ids = widget.exercises
+    final ids = _sessionExercises
         .map((e) => e['exercise_id'] as String?)
         .whereType<String>()
         .toList();
@@ -804,8 +992,30 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     }
   }
 
+  void _persistDraft() {
+    final setsPayload = <String, List<Map<String, dynamic>>>{};
+    for (final entry in _fields.entries) {
+      setsPayload[entry.key] = entry.value
+          .map(
+            (s) => {
+              'weight': s.weight.text,
+              'reps': s.reps.text,
+              'rir': s.rir.text,
+              'set_type': s.setType,
+              'superset': s.supersetGroup,
+            },
+          )
+          .toList();
+    }
+    WorkoutDraftStore.saveDraft(widget.sessionId, {
+      'notes': _notesController.text,
+      'sets': setsPayload,
+    });
+  }
+
   @override
   void dispose() {
+    _elapsedTimer?.cancel();
     _restTimer?.cancel();
     _notesController.dispose();
     for (final sets in _fields.values) {
@@ -831,6 +1041,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
       }
       if (_restRemainingSeconds <= 1) {
         timer.cancel();
+        HapticFeedback.heavyImpact();
         setState(() {
           _restRemainingSeconds = 0;
           _restRunning = false;
@@ -841,12 +1052,103 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     });
   }
 
+  void _adjustRestTimer(int deltaSeconds) {
+    if (!_restRunning) return;
+    final next = (_restRemainingSeconds + deltaSeconds).clamp(5, 600);
+    setState(() {
+      _restRemainingSeconds = next;
+      if (next > _restTargetSeconds) _restTargetSeconds = next;
+    });
+  }
+
   void _stopRestTimer() {
     _restTimer?.cancel();
     setState(() {
       _restRunning = false;
       _restRemainingSeconds = 0;
     });
+  }
+
+  Future<void> _addSessionExercise() async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final catalog = await repo.getExerciseCatalog();
+      if (!mounted) return;
+      final picked = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _ExercisePickerDialog(catalog: catalog),
+      );
+      if (picked == null) return;
+      final id = picked['id'] as String;
+      setState(() {
+        if (!_fields.containsKey(id)) {
+          _sessionExercises.add({
+            'exercise_id': id,
+            'sets': 3,
+            'reps_min': 8,
+            'reps_max': 12,
+            'rest_seconds': 90,
+            'exercises': picked,
+          });
+          _fields[id] = List.generate(3, (_) => _SetFieldGroup());
+        }
+      });
+      _loadHistoryAndDraft();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not add exercise: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _swapExercise(int index) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    try {
+      final catalog = await repo.getExerciseCatalog();
+      if (!mounted) return;
+      final currentEx =
+          _sessionExercises[index]['exercises'] as Map<String, dynamic>?;
+      final preferredMuscle = currentEx?['muscle_group'] as String?;
+      final picked = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _ExercisePickerDialog(
+          catalog: catalog,
+          preferredMuscle: preferredMuscle,
+        ),
+      );
+      if (picked == null) return;
+      final newId = picked['id'] as String;
+      final oldId = _sessionExercises[index]['exercise_id'] as String;
+      if (newId == oldId) return;
+      setState(() {
+        final oldSets = _fields.remove(oldId);
+        if (oldSets != null) {
+          for (final s in oldSets) {
+            s.dispose();
+          }
+        }
+        _sessionExercises[index] = {
+          ..._sessionExercises[index],
+          'exercise_id': newId,
+          'exercises': picked,
+        };
+        _fields[newId] = List.generate(
+          (_sessionExercises[index]['sets'] as num?)?.toInt() ?? 3,
+          (_) => _SetFieldGroup(),
+        );
+      });
+      _loadHistoryAndDraft();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not swap exercise: $error')),
+        );
+      }
+    }
   }
 
   void _addSet(String exerciseId) {
@@ -911,7 +1213,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     }
 
     var loggedCount = 0;
-    for (final item in widget.exercises) {
+    for (final item in _sessionExercises) {
       final id = item['exercise_id'] as String;
       final sets = _fields[id] ?? const [];
       for (var i = 0; i < sets.length; i++) {
@@ -965,7 +1267,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
       final loggedByExercise =
           <String, List<({double? weightKg, int? reps})>>{};
       final exerciseNames = <String, String>{};
-      for (final item in widget.exercises) {
+      for (final item in _sessionExercises) {
         final id = item['exercise_id'] as String;
         final ex = item['exercises'] as Map<String, dynamic>?;
         exerciseNames[id] = '${ex?['name'] ?? 'Exercise'}';
@@ -987,13 +1289,17 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
             reps: reps,
             weightKg: weight,
             rir: rir,
+            setType: set.setType,
+            supersetGroup: set.supersetGroup,
           );
         }
       }
       await repo.completeSession(
         widget.sessionId,
         notes: _notesController.text,
+        durationSeconds: _elapsedSeconds,
       );
+      await WorkoutDraftStore.clearDraft(widget.sessionId);
       ref.invalidate(recentWorkoutSessionsProvider);
       if (!mounted) return;
 
@@ -1003,6 +1309,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
         loggedByExercise: loggedByExercise,
       );
       if (prs.isNotEmpty) {
+        HapticFeedback.heavyImpact();
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
@@ -1055,10 +1362,34 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     }
   }
 
+  String _formatDuration(int total) {
+    final minutes = (total ~/ 60).toString().padLeft(2, '0');
+    final seconds = (total % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(widget.dayTitle)),
+      appBar: AppBar(
+        title: Text(widget.dayTitle),
+        actions: [
+          Center(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 14),
+              child: Chip(
+                avatar: const Icon(
+                  Icons.schedule_rounded,
+                  size: 16,
+                  color: FitForgeColors.mint,
+                ),
+                label: Text(_formatDuration(_elapsedSeconds)),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: FitForgePage(
         child: ListView(
           shrinkWrap: true,
@@ -1068,10 +1399,36 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
               targetSeconds: _restTargetSeconds,
               running: _restRunning,
               onStart: _startRestTimer,
+              onAdjust: _adjustRestTimer,
               onStop: _stopRestTimer,
             ),
             const SizedBox(height: 16),
-            ...widget.exercises.map((item) {
+            if (_sessionExercises.isEmpty)
+              Card(
+                margin: const EdgeInsets.only(bottom: 16),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strings.isArabic
+                            ? 'ابدأ بإضافة التمارين إلى جلستك الحرة.'
+                            : 'Add exercises to your session to begin logging sets.',
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: _addSessionExercise,
+                        icon: const Icon(Icons.add),
+                        label: Text(strings.addExercise),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ..._sessionExercises.asMap().entries.map((exEntry) {
+              final exIndex = exEntry.key;
+              final item = exEntry.value;
               final exercise = item['exercises'] as Map<String, dynamic>? ?? {};
               final exerciseId = item['exercise_id'] as String;
               final sets = _fields[exerciseId] ?? const [];
@@ -1117,6 +1474,11 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                   ),
                               ],
                             ),
+                          ),
+                          IconButton(
+                            tooltip: strings.swapExercise,
+                            onPressed: () => _swapExercise(exIndex),
+                            icon: const Icon(Icons.swap_horiz_rounded),
                           ),
                           IconButton(
                             tooltip: 'Plate calculator',
@@ -1232,7 +1594,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                   Expanded(
                                     child: TextField(
                                       controller: f.weight,
-                                      onChanged: (_) => setState(() {}),
+                                      onChanged: (_) {
+                                        setState(() {});
+                                        _persistDraft();
+                                      },
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
                                             decimal: true,
@@ -1248,7 +1613,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                   Expanded(
                                     child: TextField(
                                       controller: f.reps,
-                                      onChanged: (_) => setState(() {}),
+                                      onChanged: (_) {
+                                        setState(() {});
+                                        _persistDraft();
+                                      },
                                       keyboardType: TextInputType.number,
                                       decoration: InputDecoration(
                                         labelText: 'reps',
@@ -1260,6 +1628,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                   Expanded(
                                     child: TextField(
                                       controller: f.rir,
+                                      onChanged: (_) => _persistDraft(),
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
                                             decimal: true,
@@ -1291,7 +1660,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                 children: [
                                   const SizedBox(width: 24),
                                   InkWell(
-                                    onTap: () => _stepWeight(f, -2.5),
+                                    onTap: () {
+                                      _stepWeight(f, -2.5);
+                                      _persistDraft();
+                                    },
                                     borderRadius: BorderRadius.circular(8),
                                     child: const Padding(
                                       padding: EdgeInsets.symmetric(
@@ -1309,7 +1681,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                   ),
                                   const SizedBox(width: 6),
                                   InkWell(
-                                    onTap: () => _stepWeight(f, 2.5),
+                                    onTap: () {
+                                      _stepWeight(f, 2.5);
+                                      _persistDraft();
+                                    },
                                     borderRadius: BorderRadius.circular(8),
                                     child: const Padding(
                                       padding: EdgeInsets.symmetric(
@@ -1322,6 +1697,97 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                                           fontSize: 12,
                                           color: FitForgeColors.mint,
                                           fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Set type',
+                                    onSelected: (value) {
+                                      setState(() => f.setType = value);
+                                      _persistDraft();
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'working',
+                                        child: Text('Normal'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'warmup',
+                                        child: Text('Warmup (W)'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'drop',
+                                        child: Text('Drop set (D)'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'failure',
+                                        child: Text('Failure (F)'),
+                                      ),
+                                    ],
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        f.setType == 'working'
+                                            ? 'Type'
+                                            : f.setType.toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: f.setType == 'working'
+                                              ? FitForgeColors.muted
+                                              : FitForgeColors.lime,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    tooltip: 'Superset',
+                                    onSelected: (value) {
+                                      setState(() {
+                                        f.supersetGroup = value == 'none'
+                                            ? null
+                                            : value;
+                                      });
+                                      _persistDraft();
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'none',
+                                        child: Text('No superset'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'A',
+                                        child: Text('Superset A'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'B',
+                                        child: Text('Superset B'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'C',
+                                        child: Text('Superset C'),
+                                      ),
+                                    ],
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        f.supersetGroup == null
+                                            ? 'SS'
+                                            : 'SS:${f.supersetGroup}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: f.supersetGroup == null
+                                              ? FitForgeColors.muted
+                                              : FitForgeColors.mint,
                                         ),
                                       ),
                                     ),
@@ -1377,10 +1843,24 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                 ),
               );
             }),
+            if (_sessionExercises.isNotEmpty) ...[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: _addSessionExercise,
+                  icon: const Icon(Icons.add),
+                  label: Text(strings.addExercise),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             TextField(
               controller: _notesController,
-              decoration: const InputDecoration(
-                labelText: 'Session notes (optional)',
+              onChanged: (_) => _persistDraft(),
+              decoration: InputDecoration(
+                labelText: strings.isArabic
+                    ? 'ملاحظات الجلسة (اختياري)'
+                    : 'Session notes (optional)',
               ),
               maxLines: 2,
             ),
@@ -1392,7 +1872,7 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                       dimension: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Complete workout'),
+                  : Text(strings.completeWorkout),
             ),
           ],
         ),
@@ -1409,12 +1889,14 @@ class RestTimerCard extends StatelessWidget {
     required this.running,
     required this.onStart,
     required this.onStop,
+    this.onAdjust,
   });
 
   final int remainingSeconds;
   final int targetSeconds;
   final bool running;
   final ValueChanged<int> onStart;
+  final ValueChanged<int>? onAdjust;
   final VoidCallback onStop;
 
   String _format(int total) {
@@ -1425,6 +1907,7 @@ class RestTimerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final progress = targetSeconds > 0 && running
         ? (remainingSeconds / targetSeconds).clamp(0.0, 1.0)
         : 0.0;
@@ -1443,8 +1926,8 @@ class RestTimerCard extends StatelessWidget {
                     const SizedBox(width: 8),
                     Text(
                       running
-                          ? 'Rest: ${_format(remainingSeconds)}'
-                          : 'Rest timer',
+                          ? strings.restRemaining(_format(remainingSeconds))
+                          : strings.restTimerTitle,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -1452,7 +1935,22 @@ class RestTimerCard extends StatelessWidget {
                   ],
                 ),
                 if (running)
-                  TextButton(onPressed: onStop, child: const Text('Stop')),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (onAdjust != null) ...[
+                        TextButton(
+                          onPressed: () => onAdjust!(-15),
+                          child: const Text('−15s'),
+                        ),
+                        TextButton(
+                          onPressed: () => onAdjust!(15),
+                          child: const Text('+15s'),
+                        ),
+                      ],
+                      TextButton(onPressed: onStop, child: Text(strings.stop)),
+                    ],
+                  ),
               ],
             ),
             if (running) ...[
@@ -1989,6 +2487,320 @@ class _PlateCalculatorDialogState extends State<_PlateCalculatorDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SmartGeneratorDialog extends StatefulWidget {
+  const _SmartGeneratorDialog({required this.strings});
+  final AppStrings strings;
+
+  @override
+  State<_SmartGeneratorDialog> createState() => _SmartGeneratorDialogState();
+}
+
+class _SmartGeneratorDialogState extends State<_SmartGeneratorDialog> {
+  String _focus = 'balanced';
+  String _equipment = 'all';
+  int _count = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.strings.isArabic;
+    return AlertDialog(
+      title: Text(widget.strings.smartWorkoutGenerator),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: _focus,
+              decoration: InputDecoration(
+                labelText: ar ? 'التركيز العضلي' : 'Workout focus',
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'balanced',
+                  child: Text(ar ? 'جسم كامل متوازن' : 'Full body balanced'),
+                ),
+                DropdownMenuItem(
+                  value: 'push',
+                  child: Text(ar ? 'دفع (صدر / كتف / ذراع)' : 'Push'),
+                ),
+                DropdownMenuItem(
+                  value: 'pull',
+                  child: Text(ar ? 'سحب (ظهر / ذراع)' : 'Pull'),
+                ),
+                DropdownMenuItem(
+                  value: 'upper',
+                  child: Text(ar ? 'علوي (Upper)' : 'Upper body'),
+                ),
+                DropdownMenuItem(
+                  value: 'lower',
+                  child: Text(ar ? 'سفلي (Lower)' : 'Lower body'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _focus = v ?? 'balanced'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: _equipment,
+              decoration: InputDecoration(
+                labelText: ar ? 'الأدوات المتاحة' : 'Equipment',
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'all',
+                  child: Text(ar ? 'نادي كامل' : 'Full gym (all)'),
+                ),
+                DropdownMenuItem(
+                  value: 'dumbbell',
+                  child: Text(ar ? 'دمبل فقط' : 'Dumbbell'),
+                ),
+                DropdownMenuItem(
+                  value: 'barbell',
+                  child: Text(ar ? 'بار فقط' : 'Barbell'),
+                ),
+                DropdownMenuItem(
+                  value: 'cable',
+                  child: Text(ar ? 'كيبل' : 'Cable'),
+                ),
+                DropdownMenuItem(
+                  value: 'bodyweight',
+                  child: Text(ar ? 'وزن الجسم' : 'Bodyweight'),
+                ),
+              ],
+              onChanged: (v) => setState(() => _equipment = v ?? 'all'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _count,
+              decoration: InputDecoration(
+                labelText: ar ? 'عدد التمارين' : 'Exercise count',
+              ),
+              items: [3, 4, 5, 6]
+                  .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                  .toList(),
+              onChanged: (v) => setState(() => _count = v ?? 5),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.strings.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (
+            focus: _focus,
+            equipment: _equipment,
+            count: _count,
+          )),
+          child: Text(ar ? 'توليد وبدء' : 'Generate & start'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateCustomExerciseDialog extends StatefulWidget {
+  const _CreateCustomExerciseDialog({required this.strings});
+  final AppStrings strings;
+
+  @override
+  State<_CreateCustomExerciseDialog> createState() =>
+      _CreateCustomExerciseDialogState();
+}
+
+class _CreateCustomExerciseDialogState
+    extends State<_CreateCustomExerciseDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _instructions = TextEditingController();
+  String _muscle = 'chest';
+  String _equipment = 'dumbbell';
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _instructions.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.strings.isArabic;
+    return AlertDialog(
+      title: Text(widget.strings.createCustomExercise),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: InputDecoration(
+                  labelText: ar ? 'اسم التمرين' : 'Exercise name',
+                ),
+                validator: (v) => (v ?? '').trim().isEmpty
+                    ? (ar ? 'مطلوب' : 'Required')
+                    : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _muscle,
+                decoration: InputDecoration(
+                  labelText: ar ? 'المجموعة العضلية' : 'Muscle group',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'chest', child: Text('Chest')),
+                  DropdownMenuItem(
+                    value: 'upper_back',
+                    child: Text('Upper back'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'shoulders',
+                    child: Text('Shoulders'),
+                  ),
+                  DropdownMenuItem(value: 'legs', child: Text('Legs')),
+                  DropdownMenuItem(value: 'arms', child: Text('Arms')),
+                  DropdownMenuItem(value: 'core', child: Text('Core')),
+                ],
+                onChanged: (v) => setState(() => _muscle = v ?? 'chest'),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _equipment,
+                decoration: InputDecoration(
+                  labelText: ar ? 'الأداة' : 'Equipment',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'barbell', child: Text('Barbell')),
+                  DropdownMenuItem(value: 'dumbbell', child: Text('Dumbbell')),
+                  DropdownMenuItem(value: 'cable', child: Text('Cable')),
+                  DropdownMenuItem(value: 'machine', child: Text('Machine')),
+                  DropdownMenuItem(
+                    value: 'bodyweight',
+                    child: Text('Bodyweight'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _equipment = v ?? 'dumbbell'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _instructions,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: ar
+                      ? 'تعليمات الأداء (اختياري)'
+                      : 'Instructions (optional)',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.strings.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(context, (
+              name: _name.text.trim(),
+              muscle: _muscle,
+              equipment: _equipment,
+              instructions: _instructions.text.trim(),
+            ));
+          },
+          child: Text(widget.strings.save),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExercisePickerDialog extends StatefulWidget {
+  const _ExercisePickerDialog({required this.catalog, this.preferredMuscle});
+  final List<Map<String, dynamic>> catalog;
+  final String? preferredMuscle;
+
+  @override
+  State<_ExercisePickerDialog> createState() => _ExercisePickerDialogState();
+}
+
+class _ExercisePickerDialogState extends State<_ExercisePickerDialog> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final items = widget.catalog.where((ex) {
+      if (_query.trim().isEmpty) return true;
+      final q = _query.trim().toLowerCase();
+      return '${ex['name']} ${ex['muscle_group']} ${ex['equipment']}'
+          .toLowerCase()
+          .contains(q);
+    }).toList();
+
+    if (widget.preferredMuscle != null) {
+      items.sort((a, b) {
+        final aMatch = a['muscle_group'] == widget.preferredMuscle ? 0 : 1;
+        final bMatch = b['muscle_group'] == widget.preferredMuscle ? 0 : 1;
+        return aMatch.compareTo(bMatch);
+      });
+    }
+
+    return AlertDialog(
+      title: Text(
+        widget.preferredMuscle != null
+            ? strings.swapExercise
+            : strings.addExercise,
+      ),
+      content: SizedBox(
+        width: 420,
+        height: 360,
+        child: Column(
+          children: [
+            TextField(
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                labelText: strings.isArabic
+                    ? 'ابحث بالاسم أو العضلة'
+                    : 'Search exercise or muscle',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView.builder(
+                itemCount: items.length,
+                itemBuilder: (context, index) {
+                  final ex = items[index];
+                  return ListTile(
+                    title: Text('${ex['name']}'),
+                    subtitle: Text(
+                      '${ex['muscle_group'] ?? ''} • ${ex['equipment'] ?? ''}',
+                    ),
+                    onTap: () => Navigator.pop(context, ex),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(strings.cancel),
         ),
       ],
     );

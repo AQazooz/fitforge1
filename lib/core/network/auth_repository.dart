@@ -20,5 +20,11 @@ class AuthRepository {
     required String password,
   }) => _client.auth.signUp(email: email.trim(), password: password);
 
+  Future<void> resetPassword(String email) =>
+      _client.auth.resetPasswordForEmail(email.trim());
+
+  Future<UserResponse> updatePassword(String newPassword) =>
+      _client.auth.updateUser(UserAttributes(password: newPassword));
+
   Future<void> signOut() => _client.auth.signOut();
 }

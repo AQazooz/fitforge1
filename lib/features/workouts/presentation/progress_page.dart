@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../biometrics/data/biometrics_repository.dart';
 import '../data/progress_repository.dart';
+import 'workouts_page.dart';
 
 class ProgressBundle {
   const ProgressBundle({
@@ -70,16 +72,164 @@ class ProgressPage extends ConsumerWidget {
     return '$sign${delta.toStringAsFixed(1)} $unit';
   }
 
+  Future<void> _showExerciseChart(
+    BuildContext context,
+    ExerciseHighlight item,
+    List<Map<String, dynamic>> allSets,
+  ) async {
+    final series = ProgressSummary.exercise1RmSeries(allSets, item.name);
+    final strings = AppStrings.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(item.name),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${strings.bestEst1RmLabel}: ${item.bestEstimated1RmKg.toStringAsFixed(1)} kg • Best ${item.bestWeightKg.toStringAsFixed(1)} kg',
+              ),
+              const SizedBox(height: 14),
+              if (series.isEmpty)
+                const Text('No dated 1RM points recorded yet.')
+              else
+                SizedBox(
+                  height: 120,
+                  width: double.infinity,
+                  child: CustomPaint(
+                    painter: _LineTrendPainter(
+                      values: series,
+                      color: FitForgeColors.lime,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.close),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSessionDetail(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, dynamic> session,
+  ) async {
+    final strings = AppStrings.of(context);
+    final plan = session['workout_plans'];
+    final planName = plan is Map<String, dynamic>
+        ? (plan['name'] as String?) ?? 'Workout session'
+        : 'Workout session';
+    final rawSets = session['workout_log_sets'];
+    final sets = rawSets is List
+        ? List<Map<String, dynamic>>.from(
+            rawSets.whereType<Map<String, dynamic>>(),
+          )
+        : <Map<String, dynamic>>[];
+    final dur = (session['duration_seconds'] as num?)?.toInt();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(planName),
+        content: SizedBox(
+          width: 400,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${_formatDate(session['started_at'] as String?)}${dur != null ? ' • ${(dur ~/ 60)} min' : ''}',
+                  style: const TextStyle(color: FitForgeColors.muted),
+                ),
+                const SizedBox(height: 12),
+                if (sets.isEmpty)
+                  const Text('No sets recorded in this session.')
+                else
+                  ...sets.map((s) {
+                    final ex = s['exercises'] as Map<String, dynamic>?;
+                    final setType = '${s['set_type'] ?? 'working'}';
+                    final tag = setType == 'working' ? '' : ' [$setType]';
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        '${ex?['name'] ?? 'Exercise'} #${s['set_number'] ?? '-'}$tag: ${s['weight_kg'] ?? '-'} kg × ${s['reps'] ?? '-'}',
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (sets.isNotEmpty)
+            TextButton.icon(
+              onPressed: () async {
+                final repo = ref.read(workoutRepositoryProvider);
+                Navigator.pop(dialogContext);
+                if (repo == null) return;
+                final seen = <String>{};
+                final repeatExercises = <Map<String, dynamic>>[];
+                for (final s in sets) {
+                  final exId = s['exercise_id'] as String?;
+                  final ex = s['exercises'] as Map<String, dynamic>?;
+                  if (exId == null || !seen.add(exId)) continue;
+                  repeatExercises.add({
+                    'exercise_id': exId,
+                    'sets': 3,
+                    'reps_min': 8,
+                    'reps_max': 12,
+                    'rest_seconds': 90,
+                    'exercises': ex ?? {'id': exId, 'name': 'Exercise'},
+                  });
+                }
+                if (repeatExercises.isEmpty) return;
+                final newSessionId = await repo.startSession();
+                if (!context.mounted) return;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => WorkoutSessionPage(
+                      sessionId: newSessionId,
+                      dayTitle: planName,
+                      exercises: repeatExercises,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.replay_rounded),
+              label: Text(strings.isArabic ? 'تكرار الجلسة' : 'Repeat workout'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.close),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bundleAsync = ref.watch(progressBundleProvider);
+    final strings = AppStrings.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Progress & insights'),
+        title: Text(strings.progressInsightsTitle),
         actions: [
           IconButton(
-            tooltip: 'Body metrics',
+            tooltip: strings.bodyMetrics,
             onPressed: () => context.push('/biometrics'),
             icon: const Icon(Icons.monitor_weight_outlined),
           ),
@@ -216,15 +366,25 @@ class ProgressPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 16),
                   _ConsistencyHeatmapCard(streak: streak),
+                  const SizedBox(height: 16),
+                  _MonthlyCalendarCard(
+                    trainedDays: ProgressSummary.monthlyTrainingDays(
+                      history,
+                      year: DateTime.now().year,
+                      month: DateTime.now().month,
+                    ),
+                  ),
                   if (muscleGroups.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     _MuscleDistributionCard(groups: muscleGroups),
                   ],
                   if (highlights.isNotEmpty) ...[
                     const SizedBox(height: 24),
-                    const FitForgeSectionTitle(
-                      title: 'Exercise highlights',
-                      subtitle: 'Top recorded weight and estimated 1RM.',
+                    FitForgeSectionTitle(
+                      title: strings.exerciseHighlightsTitle,
+                      subtitle: strings.isArabic
+                          ? 'اضغط على أي تمرين لعرض رسم تطوّر 1RM.'
+                          : 'Tap any lift to inspect 1RM progression.',
                     ),
                     const SizedBox(height: 12),
                     ...highlights
@@ -233,6 +393,11 @@ class ProgressPage extends ConsumerWidget {
                           (item) => Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             child: ListTile(
+                              onTap: () => _showExerciseChart(
+                                context,
+                                item,
+                                bundle.exerciseSets,
+                              ),
                               title: Text(
                                 item.name,
                                 style: const TextStyle(
@@ -254,9 +419,11 @@ class ProgressPage extends ConsumerWidget {
                         ),
                   ],
                   const SizedBox(height: 24),
-                  const FitForgeSectionTitle(
-                    title: 'Workout history',
-                    subtitle: 'Recent training sessions.',
+                  FitForgeSectionTitle(
+                    title: strings.workoutHistoryTitle,
+                    subtitle: strings.isArabic
+                        ? 'اضغط على الجلسة لعرض التفاصيل أو تكرارها.'
+                        : 'Tap a session for details or to repeat.',
                   ),
                   const SizedBox(height: 10),
                   if (history.isEmpty)
@@ -279,6 +446,8 @@ class ProgressPage extends ConsumerWidget {
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
+                          onTap: () =>
+                              _showSessionDetail(context, ref, session),
                           leading: Icon(
                             completed ? Icons.check_circle : Icons.timelapse,
                             color: completed
@@ -694,6 +863,80 @@ class _MuscleDistributionCard extends StatelessWidget {
                 ),
               );
             }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthlyCalendarCard extends StatelessWidget {
+  const _MonthlyCalendarCard({required this.trainedDays});
+
+  final Set<int> trainedDays;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    final strings = AppStrings.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  strings.monthlyCalendarTitle,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '${trainedDays.length} / $daysInMonth',
+                  style: const TextStyle(
+                    color: FitForgeColors.lime,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: List.generate(daysInMonth, (index) {
+                final day = index + 1;
+                final active = trainedDays.contains(day);
+                return Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: active
+                        ? FitForgeColors.lime
+                        : FitForgeColors.surfaceStrong,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: active
+                          ? FitForgeColors.lime
+                          : FitForgeColors.outline,
+                    ),
+                  ),
+                  child: Text(
+                    '$day',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: active ? Colors.black : FitForgeColors.muted,
+                    ),
+                  ),
+                );
+              }),
+            ),
           ],
         ),
       ),

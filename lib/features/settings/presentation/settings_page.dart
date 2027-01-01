@@ -1,15 +1,108 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
 import '../../../app/locale_provider.dart';
 import '../../../app/responsive.dart';
 import '../../../core/config/env.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../workouts/data/progress_repository.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
+
+  Future<void> _changePassword(BuildContext context, WidgetRef ref) async {
+    final strings = AppStrings.of(context);
+    final controller = TextEditingController();
+    final nextPassword = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.changePassword),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          decoration: InputDecoration(labelText: strings.newPasswordLabel),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: Text(strings.save),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (nextPassword == null || nextPassword.length < 6) return;
+    try {
+      await ref.read(authControllerProvider).updatePassword(nextPassword);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(strings.passwordUpdated)));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.friendlyAuthError(error))),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportWorkoutsCsv(BuildContext context) async {
+    final strings = AppStrings.of(context);
+    final client = SupabaseConfig.client;
+    if (client == null || client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            strings.isArabic
+                ? 'سجّل الدخول لتصدير بياناتك.'
+                : 'Sign in to export your workout data.',
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      final history = await ProgressRepository(client).getHistory(limit: 100);
+      final csv = ProgressSummary.workoutsToCsv(history);
+      await Clipboard.setData(ClipboardData(text: csv));
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(strings.exportCsvTitle),
+          content: SingleChildScrollView(
+            child: SelectableText(
+              csv.length > 1500 ? '${csv.substring(0, 1500)}\n...' : csv,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(strings.done),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Export failed: $error')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -98,6 +191,31 @@ class SettingsPage extends ConsumerWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push('/biometrics'),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.lock_reset_outlined,
+                      color: FitForgeColors.lime,
+                    ),
+                    title: Text(AppStrings.of(context).changePassword),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _changePassword(context, ref),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.download_outlined,
+                      color: FitForgeColors.mint,
+                    ),
+                    title: Text(AppStrings.of(context).exportCsvTitle),
+                    subtitle: Text(
+                      isArabic
+                          ? 'نسخ سجل تمارينك بصيغة CSV'
+                          : 'Copy workout logs in CSV format',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _exportWorkoutsCsv(context),
                   ),
                 ],
               ),

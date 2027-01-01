@@ -1,5 +1,21 @@
 import 'dart:math' as math;
 
+class AdaptiveNutritionReview {
+  const AdaptiveNutritionReview({
+    required this.suggestedCalories,
+    required this.deltaCalories,
+    required this.weightDeltaKg,
+    required this.averageLoggedCalories,
+    required this.summary,
+  });
+
+  final int suggestedCalories;
+  final int deltaCalories;
+  final double weightDeltaKg;
+  final int averageLoggedCalories;
+  final String summary;
+}
+
 class NutritionRecommendation {
   const NutritionRecommendation({
     required this.calories,
@@ -80,6 +96,84 @@ class NutritionIntelligence {
       fatG: fat,
       fiberG: fiber,
       method: method,
+    );
+  }
+
+  static AdaptiveNutritionReview? adaptiveReview({
+    required String goal,
+    required int currentTargetCalories,
+    required List<Map<String, dynamic>> biometricsDesc,
+    required List<Map<String, dynamic>> recentLogs,
+  }) {
+    final points = <({DateTime date, double weight})>[];
+    for (final row in biometricsDesc) {
+      final w = _number(row['weight_kg']);
+      final d = _date(row['measured_at']);
+      if (w != null && w > 0 && d != null) points.add((date: d, weight: w));
+    }
+    if (points.length < 2) return null;
+    points.sort((a, b) => a.date.compareTo(b.date));
+
+    final dayTotals = <String, int>{};
+    for (final log in recentLogs) {
+      final d = _date(log['consumed_at'])?.toLocal();
+      final kcal = (log['calories'] as num?)?.toInt() ?? 0;
+      if (d == null || kcal <= 0) continue;
+      final key = '${d.year}-${d.month}-${d.day}';
+      dayTotals[key] = (dayTotals[key] ?? 0) + kcal;
+    }
+    final avgCalories = dayTotals.isEmpty
+        ? currentTargetCalories
+        : (dayTotals.values.reduce((a, b) => a + b) / dayTotals.length).round();
+
+    final weightDelta = points.last.weight - points.first.weight;
+    int adjustment = 0;
+    String summary;
+
+    if (goal == 'fat_loss') {
+      if (weightDelta >= -0.05) {
+        adjustment = -150;
+        summary =
+            'Weight stayed steady across recent check-ins; trimming ~150 kcal helps restore steady fat-loss pace.';
+      } else if (weightDelta <= -1.2) {
+        adjustment = 150;
+        summary =
+            'Weight dropped quickly recently; adding ~150 kcal protects lean mass and recovery.';
+      } else {
+        summary =
+            'Your current calorie target aligns well with your fat-loss rate.';
+      }
+    } else if (goal == 'muscle_gain') {
+      if (weightDelta <= 0.05) {
+        adjustment = 150;
+        summary =
+            'Scale trend has plateaued; adding ~150 kcal supports progressive lean-mass gains.';
+      } else if (weightDelta >= 0.9) {
+        adjustment = -100;
+        summary =
+            'Weight is climbing quickly; easing by 100 kcal keeps surplus lean.';
+      } else {
+        summary =
+            'Your surplus pace is tracking right in the lean-gain sweet spot.';
+      }
+    } else {
+      if (weightDelta.abs() > 0.6) {
+        adjustment = weightDelta > 0 ? -120 : 120;
+        summary =
+            'Slight drift from baseline; fine-tuning calories keeps maintenance steady.';
+      } else {
+        summary =
+            'Weight and average intake are well balanced for maintenance.';
+      }
+    }
+
+    final suggested = (currentTargetCalories + adjustment).clamp(1200, 5000);
+    return AdaptiveNutritionReview(
+      suggestedCalories: suggested,
+      deltaCalories: suggested - currentTargetCalories,
+      weightDeltaKg: weightDelta,
+      averageLoggedCalories: avgCalories,
+      summary: summary,
     );
   }
 

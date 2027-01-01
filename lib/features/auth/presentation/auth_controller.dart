@@ -46,6 +46,22 @@ class AuthController {
     await repository.signUp(email: email, password: password);
   }
 
+  Future<void> resetPassword(String email) async {
+    final repository = _repository;
+    if (repository == null) {
+      throw StateError('Supabase is not configured.');
+    }
+    await repository.resetPassword(email);
+  }
+
+  Future<void> updatePassword(String newPassword) async {
+    final repository = _repository;
+    if (repository == null) {
+      throw StateError('Supabase is not configured.');
+    }
+    await repository.updatePassword(newPassword);
+  }
+
   Future<void> signOut() async {
     final repository = _repository;
     if (repository == null) {

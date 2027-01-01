@@ -1,7 +1,12 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class WorkoutValidator {
   const WorkoutValidator._();
+
+  static const allowedSetTypes = {'warmup', 'working', 'drop', 'failure'};
 
   static const allowedGoals = {
     'muscle_gain',
@@ -666,13 +671,42 @@ class WorkoutRepository {
     );
   }
 
+  Future<String> createCustomExercise({
+    required String name,
+    required String muscleGroup,
+    required String equipment,
+    String? instructions,
+  }) async {
+    final userId = _currentUserId();
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) throw ArgumentError('Exercise name is required.');
+    final cleanMuscle = muscleGroup.trim().toLowerCase();
+    final cleanEquip = equipment.trim().toLowerCase();
+    final cleanNotes = instructions?.trim();
+    final row = await _client
+        .from('exercises')
+        .insert({
+          'name': cleanName,
+          'muscle_group': cleanMuscle.isEmpty ? 'full_body' : cleanMuscle,
+          'equipment': cleanEquip.isEmpty ? 'bodyweight' : cleanEquip,
+          'instructions': (cleanNotes == null || cleanNotes.isEmpty)
+              ? null
+              : cleanNotes,
+          'is_active': true,
+          'created_by': userId,
+        })
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+
   Future<List<Map<String, dynamic>>> getRecentSessions({int limit = 10}) async {
     final userId = _currentUserId();
     return List<Map<String, dynamic>>.from(
       await _client
           .from('workout_logs')
           .select(
-            'id, plan_id, started_at, completed_at, notes, workout_plans(name)',
+            'id, plan_id, started_at, completed_at, duration_seconds, notes, workout_plans(name)',
           )
           .eq('user_id', userId)
           .order('started_at', ascending: false)
@@ -702,8 +736,14 @@ class WorkoutRepository {
     double? rir,
     int? durationSeconds,
     String? notes,
+    String setType = 'working',
+    String? supersetGroup,
   }) async {
     _currentUserId();
+    final normalizedType = WorkoutValidator.allowedSetTypes.contains(setType)
+        ? setType
+        : 'working';
+    final cleanSuperset = supersetGroup?.trim();
     WorkoutValidator.validateSetInput(
       setNumber: setNumber,
       reps: reps,
@@ -723,6 +763,10 @@ class WorkoutRepository {
           'rir': rir,
           'duration_seconds': durationSeconds,
           'notes': notes?.trim(),
+          'set_type': normalizedType,
+          'superset_group': (cleanSuperset == null || cleanSuperset.isEmpty)
+              ? null
+              : cleanSuperset,
         })
         .select('id')
         .maybeSingle();
@@ -731,17 +775,23 @@ class WorkoutRepository {
     }
   }
 
-  Future<void> completeSession(String workoutLogId, {String? notes}) async {
+  Future<void> completeSession(
+    String workoutLogId, {
+    String? notes,
+    int? durationSeconds,
+  }) async {
     final userId = _currentUserId();
     final cleanNotes = notes?.trim();
+    final values = <String, dynamic>{
+      'completed_at': DateTime.now().toUtc().toIso8601String(),
+      'notes': (cleanNotes == null || cleanNotes.isEmpty) ? null : cleanNotes,
+    };
+    if (durationSeconds != null && durationSeconds >= 0) {
+      values['duration_seconds'] = durationSeconds;
+    }
     final row = await _client
         .from('workout_logs')
-        .update({
-          'completed_at': DateTime.now().toUtc().toIso8601String(),
-          'notes': (cleanNotes == null || cleanNotes.isEmpty)
-              ? null
-              : cleanNotes,
-        })
+        .update(values)
         .eq('id', workoutLogId)
         .eq('user_id', userId)
         .select('id')
@@ -762,6 +812,131 @@ class WorkoutRepository {
         .maybeSingle();
     if (row == null) {
       throw StateError('Workout session was not found.');
+    }
+  }
+}
+
+class SmartWorkoutGenerator {
+  const SmartWorkoutGenerator._();
+
+  static List<Map<String, dynamic>> generateSessionExercises({
+    required List<Map<String, dynamic>> catalog,
+    String equipmentFilter = 'all',
+    String focus = 'balanced',
+    Set<String> fatiguedMuscles = const {},
+    int maxExercises = 5,
+  }) {
+    final filtered = catalog.where((ex) {
+      if (equipmentFilter != 'all') {
+        final eq = '${ex['equipment'] ?? ''}'.toLowerCase();
+        if (eq != equipmentFilter.toLowerCase()) return false;
+      }
+      if (focus != 'balanced') {
+        final muscle = '${ex['muscle_group'] ?? ''}'.toLowerCase();
+        if (focus == 'upper' &&
+            !{'chest', 'upper_back', 'shoulders', 'arms'}.contains(muscle)) {
+          return false;
+        }
+        if (focus == 'lower' &&
+            !{
+              'legs',
+              'quadriceps',
+              'hamstrings',
+              'glutes',
+              'calves',
+              'core',
+            }.contains(muscle)) {
+          return false;
+        }
+        if (focus == 'push' &&
+            !{'chest', 'shoulders', 'arms'}.contains(muscle)) {
+          return false;
+        }
+        if (focus == 'pull' &&
+            !{'upper_back', 'arms', 'core'}.contains(muscle)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    final nonFatigued = filtered
+        .where(
+          (ex) => !fatiguedMuscles.contains(
+            '${ex['muscle_group'] ?? ''}'.toLowerCase(),
+          ),
+        )
+        .toList();
+    final pool = nonFatigued.length >= 2 ? nonFatigued : filtered;
+
+    // Diversify muscle groups first before repeating the same muscle.
+    final picked = <Map<String, dynamic>>[];
+    final usedMuscles = <String>{};
+    for (final ex in pool) {
+      if (picked.length >= maxExercises) break;
+      final m = '${ex['muscle_group'] ?? ''}'.toLowerCase();
+      if (!usedMuscles.contains(m)) {
+        usedMuscles.add(m);
+        picked.add(ex);
+      }
+    }
+    for (final ex in pool) {
+      if (picked.length >= maxExercises) break;
+      if (!picked.any((p) => p['id'] == ex['id'])) {
+        picked.add(ex);
+      }
+    }
+
+    return picked.asMap().entries.map((entry) {
+      final ex = entry.value;
+      return {
+        'exercise_id': ex['id'],
+        'sort_order': entry.key + 1,
+        'sets': 3,
+        'reps_min': 8,
+        'reps_max': 12,
+        'rest_seconds': 90,
+        'exercises': ex,
+      };
+    }).toList();
+  }
+}
+
+class WorkoutDraftStore {
+  const WorkoutDraftStore._();
+
+  static String _key(String sessionId) => 'fitforge_session_draft_$sessionId';
+
+  static Future<void> saveDraft(
+    String sessionId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_key(sessionId), jsonEncode(payload));
+    } catch (_) {
+      // Ignore storage errors in constrained test environments.
+    }
+  }
+
+  static Future<Map<String, dynamic>?> loadDraft(String sessionId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_key(sessionId));
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> clearDraft(String sessionId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_key(sessionId));
+    } catch (_) {
+      // Ignore storage errors cleanly.
     }
   }
 }

@@ -31,4 +31,37 @@ void main() {
       throwsStateError,
     );
   });
+
+  test(
+    'adaptiveReview trims calories on fat_loss plateau and adds on muscle_gain plateau',
+    () {
+      final fatLoss = NutritionIntelligence.adaptiveReview(
+        goal: 'fat_loss',
+        currentTargetCalories: 2200,
+        biometricsDesc: [
+          {'measured_at': '2026-08-28T08:00:00Z', 'weight_kg': 80.0},
+          {'measured_at': '2026-08-14T08:00:00Z', 'weight_kg': 80.0},
+        ],
+        recentLogs: [
+          {'consumed_at': '2026-08-27T12:00:00Z', 'calories': 2150},
+        ],
+      );
+      expect(fatLoss, isNotNull);
+      expect(fatLoss!.deltaCalories, -150);
+      expect(fatLoss.suggestedCalories, 2050);
+
+      final gain = NutritionIntelligence.adaptiveReview(
+        goal: 'muscle_gain',
+        currentTargetCalories: 2700,
+        biometricsDesc: [
+          {'measured_at': '2026-08-28T08:00:00Z', 'weight_kg': 75.0},
+          {'measured_at': '2026-08-14T08:00:00Z', 'weight_kg': 75.2},
+        ],
+        recentLogs: const [],
+      );
+      expect(gain, isNotNull);
+      expect(gain!.deltaCalories, 150);
+      expect(gain.suggestedCalories, 2850);
+    },
+  );
 }

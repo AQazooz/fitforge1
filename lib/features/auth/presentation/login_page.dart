@@ -51,6 +51,46 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
+  Future<void> _forgotPassword(AppStrings strings) async {
+    final controller = TextEditingController(text: _email.text.trim());
+    final confirmed = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(strings.resetPasswordTitle),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(labelText: strings.emailLabel),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(strings.sendResetLink),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (confirmed == null || !confirmed.contains('@')) return;
+    try {
+      await ref.read(authControllerProvider).resetPassword(confirmed);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(strings.resetPasswordSent)));
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = strings.friendlyAuthError(error));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
@@ -119,6 +159,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   : Text(strings.signIn),
             ),
             const SizedBox(height: 6),
+            TextButton(
+              onPressed: _loading ? null : () => _forgotPassword(strings),
+              child: Text(strings.forgotPassword),
+            ),
             TextButton(
               onPressed: _loading ? null : () => context.go('/register'),
               child: Text(strings.createAnAccount),
