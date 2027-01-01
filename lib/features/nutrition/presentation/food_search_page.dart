@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/l10n.dart';
+import '../../../core/config/supabase_config.dart';
 import '../data/food_catalog_repository.dart';
 import '../data/nutrition_repository.dart';
 
@@ -13,8 +13,8 @@ class FoodSearchPage extends StatefulWidget {
 }
 
 class _FoodSearchPageState extends State<FoodSearchPage> {
-  late final FoodCatalogRepository _catalog;
-  late final NutritionRepository _nutrition;
+  FoodCatalogRepository? _catalog;
+  NutritionRepository? _nutrition;
   final _search = TextEditingController();
   String _selectedCategory = 'all';
   Future<List<Map<String, dynamic>>>? _results;
@@ -33,10 +33,14 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
   @override
   void initState() {
     super.initState();
-    final client = Supabase.instance.client;
-    _catalog = FoodCatalogRepository(client);
-    _nutrition = NutritionRepository(client);
-    _results = _catalog.search('');
+    final client = SupabaseConfig.client;
+    if (client != null) {
+      _catalog = FoodCatalogRepository(client);
+      _nutrition = NutritionRepository(client);
+      _results = _catalog!.search('');
+    } else {
+      _results = Future.error(StateError('Supabase is not configured.'));
+    }
   }
 
   @override
@@ -45,11 +49,18 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
     super.dispose();
   }
 
-  void _runSearch() => setState(
-    () => _results = _catalog.search(_search.text, category: _selectedCategory),
-  );
+  void _runSearch() {
+    final catalog = _catalog;
+    if (catalog == null) return;
+    setState(
+      () =>
+          _results = catalog.search(_search.text, category: _selectedCategory),
+    );
+  }
 
   Future<void> _createCustomFood() async {
+    final catalog = _catalog;
+    if (catalog == null) return;
     final strings = AppStrings.of(context);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -57,7 +68,7 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
     );
     if (result == null) return;
     try {
-      await _catalog.createCustomFood(
+      await catalog.createCustomFood(
         name: result['name'] as String,
         category: result['category'] as String,
         servingSize: result['serving_size'] as String,
@@ -78,6 +89,8 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
   }
 
   Future<void> _addFood(Map<String, dynamic> food) async {
+    final nutrition = _nutrition;
+    if (nutrition == null) return;
     final selection = await showDialog<({double servings, String mealType})>(
       context: context,
       builder: (_) => const _ServingDialog(),
@@ -86,7 +99,7 @@ class _FoodSearchPageState extends State<FoodSearchPage> {
 
     try {
       final factor = selection.servings;
-      await _nutrition.addFood(
+      await nutrition.addFood(
         consumedAt: DateTime.now(),
         foodName:
             '${food['name']} (${factor.toStringAsFixed(factor.truncateToDouble() == factor ? 0 : 1)} serving)',

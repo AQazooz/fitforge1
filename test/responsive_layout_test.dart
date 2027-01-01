@@ -74,7 +74,14 @@ void main() {
     expect(find.text('Barbell Bench Press'), findsOneWidget);
     expect(find.text('PR'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.calculate_outlined));
+    await tester.tap(find.text('New plan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Hypertrophy Block');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hypertrophy Block'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.calculate_outlined).first);
     await tester.pumpAndSettle();
     expect(find.text('Barbell plate calculator'), findsOneWidget);
     await tester.tap(find.text('Done'));
@@ -87,10 +94,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('140 kcal left'), findsOneWidget);
 
+    await tester.tap(find.text('Add food'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Salmon Bowl');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Salmon Bowl'), findsOneWidget);
+
     await tester.tap(find.text('Progress'));
     await tester.pumpAndSettle();
     expect(find.text('14-day consistency'), findsOneWidget);
     expect(find.text('30-day muscle distribution'), findsOneWidget);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit profile'), findsOneWidget);
+    expect(find.text('Add weight'), findsOneWidget);
 
     addTearDown(() => tester.binding.setSurfaceSize(null));
   });

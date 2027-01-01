@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
 import '../../../app/locale_provider.dart';
+import '../../../app/transitions.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/auth_shell.dart';
@@ -69,6 +70,10 @@ class HomePage extends ConsumerWidget {
                 child: Text(strings.bodyMetrics),
               ),
               PopupMenuItem(value: '/foods', child: Text(strings.foodDatabase)),
+              PopupMenuItem(
+                value: '/nutrition-coach',
+                child: Text(strings.smartCoachTitle),
+              ),
               PopupMenuItem(value: '/settings', child: Text(strings.settings)),
               const PopupMenuDivider(),
               PopupMenuItem(value: 'logout', child: Text(strings.signOut)),
@@ -149,10 +154,12 @@ class _Dashboard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Hero(
-                      name: name,
-                      goal: strings.goalBadge(profile?['goal'] as String?),
-                      strings: strings,
+                    FitForgeAnimatedEntrance(
+                      child: _Hero(
+                        name: name,
+                        goal: strings.goalBadge(profile?['goal'] as String?),
+                        strings: strings,
+                      ),
                     ),
                     const SizedBox(height: 24),
                     if (wide)
@@ -161,22 +168,37 @@ class _Dashboard extends StatelessWidget {
                         children: [
                           Expanded(
                             flex: 6,
-                            child: _Metrics(
-                              data: snapshot.latestBiometrics,
-                              strings: strings,
+                            child: FitForgeAnimatedEntrance(
+                              delayMs: 70,
+                              child: _Metrics(
+                                data: snapshot.latestBiometrics,
+                                strings: strings,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 24),
-                          Expanded(flex: 5, child: _Actions(strings: strings)),
+                          Expanded(
+                            flex: 5,
+                            child: FitForgeAnimatedEntrance(
+                              delayMs: 130,
+                              child: _Actions(strings: strings),
+                            ),
+                          ),
                         ],
                       )
                     else ...[
-                      _Metrics(
-                        data: snapshot.latestBiometrics,
-                        strings: strings,
+                      FitForgeAnimatedEntrance(
+                        delayMs: 70,
+                        child: _Metrics(
+                          data: snapshot.latestBiometrics,
+                          strings: strings,
+                        ),
                       ),
                       const SizedBox(height: 24),
-                      _Actions(strings: strings),
+                      FitForgeAnimatedEntrance(
+                        delayMs: 130,
+                        child: _Actions(strings: strings),
+                      ),
                     ],
                   ],
                 ),
@@ -201,9 +223,11 @@ class _Hero extends StatelessWidget {
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(26),
       gradient: const LinearGradient(
-        colors: [Color(0xFF263719), Color(0xFF121914)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF162724), Color(0xFF121820)],
       ),
-      border: Border.all(color: const Color(0xFF3B5423)),
+      border: Border.all(color: const Color(0xFF28423B)),
     ),
     child: Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -453,10 +477,10 @@ class _Action extends StatelessWidget {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: const Color(0xFF243119),
+          color: const Color(0xFF1A2825),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Icon(icon, color: FitForgeColors.lime),
+        child: Icon(icon, color: FitForgeColors.mint),
       ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(
