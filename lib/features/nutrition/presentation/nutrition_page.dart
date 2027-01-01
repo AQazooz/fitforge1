@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
 import '../../../core/config/supabase_config.dart';
 import '../data/nutrition_repository.dart';
@@ -159,35 +160,158 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _addWater(int ml) async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
+    try {
+      await repo.addWater(day: _selectedDay, amountMl: ml);
+      _refresh();
+    } catch (error) {
+      if (mounted) _showError('Could not log water: $error');
+    }
+  }
+
+  Future<void> _saveMealTemplate(Map<String, dynamic> food) async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
+    try {
+      await repo.saveMealTemplate(
+        name: '${food['food_name']}',
+        mealType: '${food['meal_type'] ?? 'snack'}',
+        calories: (food['calories'] as num?)?.toInt() ?? 0,
+        proteinG: (food['protein_g'] as num?)?.toDouble() ?? 0,
+        carbsG: (food['carbs_g'] as num?)?.toDouble() ?? 0,
+        fatG: (food['fat_g'] as num?)?.toDouble() ?? 0,
+        fiberG: (food['fiber_g'] as num?)?.toDouble() ?? 0,
+        servingSize: '${food['serving_size'] ?? '1 meal'}',
+      );
+      if (mounted) {
+        final strings = AppStrings.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              strings.isArabic
+                  ? 'تم حفظ الوجبة في وجباتك المفضلة.'
+                  : 'Saved to your meal templates.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) _showError('Could not save meal template: $error');
+    }
+  }
+
+  Future<void> _openSavedMeals() async {
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
+    final strings = AppStrings.of(context);
+    try {
+      final templates = await repo.getSavedMeals();
+      if (!mounted) return;
+      final selected = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(strings.savedMealsTitle),
+          content: SizedBox(
+            width: 400,
+            child: templates.isEmpty
+                ? Text(
+                    strings.isArabic
+                        ? 'لا توجد وجبات محفوظة بعد. اضغط على أيقونة الحفظ بجانب أي وجبة لإضافتها هنا.'
+                        : 'No saved meals yet. Tap the bookmark icon on any logged meal to save it.',
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: templates.length,
+                    itemBuilder: (_, i) {
+                      final meal = templates[i];
+                      return ListTile(
+                        title: Text('${meal['name']}'),
+                        subtitle: Text(
+                          '${meal['calories']} kcal • P ${(meal['protein_g'] as num).toStringAsFixed(0)}g',
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            await repo.deleteSavedMeal(meal['id'] as String);
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+                          },
+                        ),
+                        onTap: () => Navigator.pop(dialogContext, meal),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(strings.close),
+            ),
+          ],
+        ),
+      );
+      if (selected == null) return;
+      await repo.addFood(
+        consumedAt: DateTime(
+          _selectedDay.year,
+          _selectedDay.month,
+          _selectedDay.day,
+          TimeOfDay.now().hour,
+          TimeOfDay.now().minute,
+        ),
+        foodName: '${selected['name']}',
+        mealType: '${selected['meal_type'] ?? 'lunch'}',
+        calories: (selected['calories'] as num?)?.toInt() ?? 0,
+        proteinG: (selected['protein_g'] as num?)?.toDouble() ?? 0,
+        carbsG: (selected['carbs_g'] as num?)?.toDouble() ?? 0,
+        fatG: (selected['fat_g'] as num?)?.toDouble() ?? 0,
+        fiberG: (selected['fiber_g'] as num?)?.toDouble() ?? 0,
+        servingSize: '${selected['serving_size'] ?? '1 meal'}',
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) _showError('Could not load saved meals: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final dayAsync = ref.watch(nutritionDayProvider(_selectedDay));
+    final strings = AppStrings.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Nutrition'),
+        title: Text(strings.nutritionTitle),
         actions: [
+          IconButton(
+            onPressed: _openSavedMeals,
+            icon: const Icon(Icons.bookmarks_outlined),
+            tooltip: strings.savedMealsTitle,
+          ),
           IconButton(
             onPressed: () => context.push('/foods'),
             icon: const Icon(Icons.search_rounded),
-            tooltip: 'Food database',
+            tooltip: strings.foodDatabase,
           ),
           IconButton(
             onPressed: () => context.push('/nutrition-coach'),
             icon: const Icon(Icons.auto_awesome_rounded),
-            tooltip: 'Nutrition Coach',
+            tooltip: strings.smartCoachTitle,
           ),
           IconButton(
             onPressed: () => _editTarget(existing: dayAsync.value?.target),
             icon: const Icon(Icons.tune),
-            tooltip: 'Set targets',
+            tooltip: strings.isArabic ? 'تعديل الأهداف' : 'Set targets',
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _addOrEditFood(),
         icon: const Icon(Icons.add),
-        label: const Text('Add food'),
+        label: Text(strings.addFood),
       ),
       body: dayAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -220,6 +344,8 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                   day: day,
                   onSetTarget: () => _editTarget(existing: day.target),
                 ),
+                const SizedBox(height: 14),
+                _WaterTrackerCard(waterMl: day.waterMl, onAddWater: _addWater),
                 const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -307,6 +433,11 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                                 color: FitForgeColors.lime,
                                 fontWeight: FontWeight.w700,
                               ),
+                            ),
+                            IconButton(
+                              tooltip: strings.savedMealsTitle,
+                              onPressed: () => _saveMealTemplate(food),
+                              icon: const Icon(Icons.bookmark_add_outlined),
                             ),
                             IconButton(
                               tooltip: 'Edit',
@@ -442,6 +573,13 @@ class _SummaryCard extends StatelessWidget {
               target: day.targetFat?.toDouble(),
               unit: 'g',
             ),
+            if (day.fiber > 0)
+              _MacroProgress(
+                label: 'Fiber',
+                consumed: day.fiber,
+                target: day.targetFiber?.toDouble(),
+                unit: 'g',
+              ),
             if (day.targetFiber != null)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -459,6 +597,71 @@ class _SummaryCard extends StatelessWidget {
                   label: const Text('Set your daily targets'),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WaterTrackerCard extends StatelessWidget {
+  const _WaterTrackerCard({required this.waterMl, required this.onAddWater});
+
+  final int waterMl;
+  final ValueChanged<int> onAddWater;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    const goalMl = 2500;
+    final ratio = (waterMl / goalMl).clamp(0.0, 1.0);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.water_drop_outlined,
+                      color: FitForgeColors.mint,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      strings.waterTrackerTitle,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                Text('$waterMl / $goalMl ml'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: ratio,
+              color: FitForgeColors.mint,
+              backgroundColor: FitForgeColors.surfaceStrong,
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: () => onAddWater(250),
+                  child: const Text('+250 ml'),
+                ),
+                OutlinedButton(
+                  onPressed: () => onAddWater(500),
+                  child: const Text('+500 ml'),
+                ),
+              ],
+            ),
           ],
         ),
       ),

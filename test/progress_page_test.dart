@@ -196,6 +196,37 @@ void main() {
       expect(streak.activeDaysLast14Days, 2);
       expect(streak.last14DaysActivity.length, 14);
       expect(streak.last14DaysActivity.last, isTrue);
+
+      final cal = ProgressSummary.monthlyTrainingDays(
+        history,
+        year: 2026,
+        month: 8,
+      );
+      expect(cal, containsAll([20, 28]));
+
+      final series = ProgressSummary.exercise1RmSeries([
+        {
+          'reps': 10,
+          'weight_kg': 60,
+          'exercises': {'name': 'Bench Press'},
+          'workout_logs': {'completed_at': '2026-08-20T10:00:00Z'},
+        },
+        {
+          'reps': 8,
+          'weight_kg': 80,
+          'exercises': {'name': 'Bench Press'},
+          'workout_logs': {'completed_at': '2026-08-28T10:00:00Z'},
+        },
+      ], 'Bench Press');
+      expect(series.length, 2);
+      expect(series.last, greaterThan(series.first));
+
+      final csv = ProgressSummary.workoutsToCsv(history);
+      expect(
+        csv,
+        contains('date,plan,exercise,set_number,weight_kg,reps,rir,set_type'),
+      );
+      expect(csv, contains('Bench Press'));
     },
   );
 }

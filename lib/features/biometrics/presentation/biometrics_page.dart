@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../app/l10n.dart';
 import '../../../app/responsive.dart';
 import '../data/biometrics_repository.dart';
 
@@ -52,12 +53,13 @@ class _BiometricsPageState extends State<BiometricsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Body metrics')),
+      appBar: AppBar(title: Text(strings.bodyMetrics)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _add,
         icon: const Icon(Icons.add),
-        label: const Text('Add measurement'),
+        label: Text(strings.addMeasurement),
       ),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _history,
@@ -70,7 +72,7 @@ class _BiometricsPageState extends State<BiometricsPage> {
               child: FilledButton.icon(
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
+                label: Text(strings.retry),
               ),
             );
           }
@@ -82,11 +84,11 @@ class _BiometricsPageState extends State<BiometricsPage> {
               child: FitForgePage(
                 child: ListView(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  children: const [
-                    SizedBox(height: 140),
-                    Icon(Icons.monitor_weight_outlined, size: 64),
-                    SizedBox(height: 16),
-                    Center(child: Text('Add your first body measurement.')),
+                  children: [
+                    const SizedBox(height: 140),
+                    const Icon(Icons.monitor_weight_outlined, size: 64),
+                    const SizedBox(height: 16),
+                    Center(child: Text(strings.noMeasurementsSubtitle)),
                   ],
                 ),
               ),
@@ -101,11 +103,11 @@ class _BiometricsPageState extends State<BiometricsPage> {
                 itemCount: rows.length + 1,
                 itemBuilder: (context, index) {
                   if (index == 0) {
-                    return const Padding(
-                      padding: EdgeInsets.only(bottom: 18),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 18),
                       child: FitForgeSectionTitle(
-                        title: 'Body metrics',
-                        subtitle: 'Track the changes that matter to you.',
+                        title: strings.bodyMetrics,
+                        subtitle: strings.bodySnapshotSubtitle,
                       ),
                     );
                   }

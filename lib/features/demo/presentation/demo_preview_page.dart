@@ -310,6 +310,7 @@ class _DemoWorkoutsState extends State<_DemoWorkouts> {
 
   double _weightKg = 82.5;
   int _reps = 10;
+  String _setType = 'working';
   bool _setDone = false;
   Timer? _timer;
   int _restSeconds = 0;
@@ -599,6 +600,31 @@ class _DemoWorkoutsState extends State<_DemoWorkouts> {
                       onPressed: () => setState(() => _reps += 1),
                       child: Text(ar ? '+1 تكرار' : '+1 rep'),
                     ),
+                    PopupMenuButton<String>(
+                      onSelected: (v) => setState(() => _setType = v),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'working', child: Text('Normal')),
+                        PopupMenuItem(
+                          value: 'warmup',
+                          child: Text('Warmup (W)'),
+                        ),
+                        PopupMenuItem(
+                          value: 'drop',
+                          child: Text('Drop set (D)'),
+                        ),
+                        PopupMenuItem(
+                          value: 'failure',
+                          child: Text('Failure (F)'),
+                        ),
+                      ],
+                      child: Chip(
+                        label: Text(
+                          _setType == 'working'
+                              ? (ar ? 'جولة أساسية' : 'Working set')
+                              : _setType.toUpperCase(),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -620,6 +646,7 @@ class _DemoNutrition extends StatefulWidget {
 
 class _DemoNutritionState extends State<_DemoNutrition> {
   bool _copiedYesterday = false;
+  int _waterMl = 1500;
 
   @override
   Widget build(BuildContext context) {
@@ -708,6 +735,48 @@ class _DemoNutritionState extends State<_DemoNutrition> {
                     ? 'زبادي يوناني • طبق دجاج • شوفان • مخفوق بروتين'
                     : 'Greek yogurt • Chicken bowl • Oats • Whey shake')
               : 'Greek yogurt • Chicken bowl • Oats',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      ar ? 'تتبّع الماء' : 'Hydration',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text('$_waterMl / 2500 ml'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                LinearProgressIndicator(
+                  value: (_waterMl / 2500).clamp(0, 1),
+                  color: FitForgeColors.mint,
+                  backgroundColor: FitForgeColors.surfaceStrong,
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => setState(() => _waterMl += 250),
+                      child: const Text('+250 ml'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => setState(() => _waterMl += 500),
+                      child: const Text('+500 ml'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -861,6 +930,64 @@ class _DemoProgress extends StatelessWidget {
           icon: Icons.emoji_events_rounded,
           title: 'Best lift',
           value: 'Bench press • 82.5 kg',
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ar ? 'تقويم التدريب الشهري' : 'Training calendar',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: List.generate(30, (i) {
+                    final day = i + 1;
+                    final active = {
+                      1,
+                      3,
+                      5,
+                      8,
+                      10,
+                      12,
+                      15,
+                      17,
+                      19,
+                      22,
+                      24,
+                      26,
+                      28,
+                    }.contains(day);
+                    return Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? FitForgeColors.lime
+                            : FitForgeColors.surfaceStrong,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '$day',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: active ? Colors.black : FitForgeColors.muted,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );

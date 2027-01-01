@@ -155,4 +155,102 @@ class AppStrings {
       isArabic ? 'احسب أهدافك اليومية' : 'Generate your daily targets';
   String get progressSubtitle =>
       isArabic ? 'راجع الأداء والسجل' : 'Review performance';
+
+  // Forgot & Change Password
+  String get forgotPassword =>
+      isArabic ? 'نسيت كلمة المرور؟' : 'Forgot password?';
+  String get resetPasswordTitle =>
+      isArabic ? 'استعادة كلمة المرور' : 'Reset password';
+  String get resetPasswordSent => isArabic
+      ? 'تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.'
+      : 'Password reset link sent to your email.';
+  String get sendResetLink => isArabic ? 'إرسال رابط الاستعادة' : 'Send link';
+  String get changePassword =>
+      isArabic ? 'تغيير كلمة المرور' : 'Change password';
+  String get newPasswordLabel =>
+      isArabic ? 'كلمة المرور الجديدة' : 'New password';
+  String get passwordUpdated =>
+      isArabic ? 'تم تحديث كلمة المرور بنجاح.' : 'Password updated.';
+
+  // Common actions
+  String get cancel => isArabic ? 'إلغاء' : 'Cancel';
+  String get save => isArabic ? 'حفظ' : 'Save';
+  String get add => isArabic ? 'إضافة' : 'Add';
+  String get edit => isArabic ? 'تعديل' : 'Edit';
+  String get delete => isArabic ? 'حذف' : 'Delete';
+  String get done => isArabic ? 'تم' : 'Done';
+  String get retry => isArabic ? 'إعادة المحاولة' : 'Retry';
+  String get close => isArabic ? 'إغلاق' : 'Close';
+
+  // Workouts & Active Session
+  String get workoutsTitle => isArabic ? 'التدريب' : 'Workouts';
+  String get yourTrainingPlans =>
+      isArabic ? 'خططك التدريبية' : 'Your training plans';
+  String get stayConsistentPlan => isArabic
+      ? 'حافظ على استمراريتك بخطة تناسب أسبوعك.'
+      : 'Stay consistent with a plan built for your week.';
+  String get newPlan => isArabic ? 'خطة جديدة' : 'New plan';
+  String get quickWorkout => isArabic ? 'تمرين سريع حر' : 'Quick empty workout';
+  String get smartWorkoutGenerator =>
+      isArabic ? 'مولّد التمرين الذكي' : 'Smart workout generator';
+  String get createCustomExercise =>
+      isArabic ? 'إنشاء تمرين مخصص' : 'Custom exercise';
+  String get addExercise => isArabic ? 'إضافة تمرين' : 'Add exercise';
+  String get addSet => isArabic ? 'إضافة جولة' : 'Add set';
+  String get completeWorkout =>
+      isArabic ? 'إنهاء وحفظ التمرين' : 'Complete workout';
+  String get restTimerTitle => isArabic ? 'مؤقت الراحة' : 'Rest timer';
+  String restRemaining(String formatted) =>
+      isArabic ? 'الراحة: $formatted' : 'Rest: $formatted';
+  String get stop => isArabic ? 'إيقاف' : 'Stop';
+  String get fillPrevious => isArabic ? 'نسخ السابق' : 'Fill previous';
+  String get plateCalculator =>
+      isArabic ? 'حاسبة ألواح البار' : 'Barbell plate calculator';
+  String get newPersonalRecords =>
+      isArabic ? 'أرقام قياسية جديدة!' : 'New Personal Records!';
+  String get awesome => isArabic ? 'ممتاز!' : 'Awesome';
+  String get swapExercise => isArabic ? 'تبديل التمرين' : 'Swap exercise';
+  String get sessionDurationLabel => isArabic ? 'مدة الجلسة' : 'Duration';
+
+  // Progress & Biometrics
+  String get progressInsightsTitle =>
+      isArabic ? 'التقدّم والرؤى' : 'Progress & insights';
+  String get yourProgressTitle => isArabic ? 'تقدّمك' : 'Your progress';
+  String get yourProgressSubtitle => isArabic
+      ? 'الاستمرارية، الحجم التدريبي، وتطوّر الجسم.'
+      : 'Training consistency, volume, and body trends.';
+  String get completedSessionsLabel =>
+      isArabic ? 'الجلسات المكتملة' : 'Completed sessions';
+  String get last7DaysLabel => isArabic ? 'آخر 7 أيام' : 'Last 7 days';
+  String get totalVolumeLabel => isArabic ? 'إجمالي الحجم' : 'Total volume';
+  String get bestEst1RmLabel => isArabic ? 'أفضل 1RM مقدّر' : 'Best est. 1RM';
+  String get consistency14Days =>
+      isArabic ? 'الالتزام خلال 14 يومًا' : '14-day consistency';
+  String get muscleDistribution30Days =>
+      isArabic ? 'توزيع العضلات (30 يوم)' : '30-day muscle distribution';
+  String get exerciseHighlightsTitle =>
+      isArabic ? 'أبرز التمارين' : 'Exercise highlights';
+  String get workoutHistoryTitle =>
+      isArabic ? 'سجل التمارين' : 'Workout history';
+  String get monthlyCalendarTitle =>
+      isArabic ? 'تقويم التدريب' : 'Training calendar';
+
+  // Nutrition & Hydration
+  String get nutritionTitle => isArabic ? 'التغذية' : 'Nutrition';
+  String get fuelTrainingTitle =>
+      isArabic ? 'غذِّ تدريبك' : 'Fuel your training';
+  String get fuelTrainingSubtitle => isArabic
+      ? 'تتبّع السعرات والماكروز والماء لدعم أدائك.'
+      : 'Track calories, macros, and hydration.';
+  String get addFood => isArabic ? 'إضافة طعام' : 'Add food';
+  String get copyYesterday => isArabic ? 'نسخ وجبات أمس' : 'Copy yesterday';
+  String get savedMealsTitle => isArabic ? 'وجباتي المحفوظة' : 'Saved meals';
+  String get waterTrackerTitle => isArabic ? 'تتبّع الماء' : 'Hydration';
+  String get createCustomFood => isArabic ? 'إضافة صنف مخصص' : 'Custom food';
+  String get adaptiveReviewTitle =>
+      isArabic ? 'المراجعة الذكية الأسبوعية' : 'Adaptive weekly review';
+
+  // Export & Backup
+  String get exportCsvTitle =>
+      isArabic ? 'تصدير البيانات (CSV)' : 'Export data (CSV)';
 }

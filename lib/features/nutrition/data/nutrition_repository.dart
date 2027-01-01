@@ -57,10 +57,15 @@ class NutritionValidator {
 }
 
 class NutritionDay {
-  const NutritionDay({required this.target, required this.logs});
+  const NutritionDay({
+    required this.target,
+    required this.logs,
+    this.waterMl = 0,
+  });
 
   final Map<String, dynamic>? target;
   final List<Map<String, dynamic>> logs;
+  final int waterMl;
 
   int get calories => logs.fold<int>(
     0,
@@ -77,6 +82,10 @@ class NutritionDay {
   double get fat => logs.fold<double>(
     0,
     (sum, row) => sum + ((row['fat_g'] as num?)?.toDouble() ?? 0),
+  );
+  double get fiber => logs.fold<double>(
+    0,
+    (sum, row) => sum + ((row['fiber_g'] as num?)?.toDouble() ?? 0),
   );
 
   num? get targetCalories => target?['calories'] as num?;
@@ -133,16 +142,27 @@ class NutritionRepository {
     final logs = await _client
         .from('nutrition_logs')
         .select(
-          'id, consumed_at, meal_type, food_name, calories, protein_g, carbs_g, fat_g, serving_size',
+          'id, consumed_at, meal_type, food_name, calories, protein_g, carbs_g, fat_g, fiber_g, serving_size',
         )
         .eq('user_id', _userId)
         .gte('consumed_at', start.toUtc().toIso8601String())
         .lt('consumed_at', end.toUtc().toIso8601String())
         .order('consumed_at', ascending: false);
 
+    final waterRows = await _client
+        .from('water_logs')
+        .select('amount_ml')
+        .eq('user_id', _userId)
+        .eq('logged_on', _dateOnly(start));
+    final waterMl = List<Map<String, dynamic>>.from(waterRows).fold<int>(
+      0,
+      (sum, row) => sum + ((row['amount_ml'] as num?)?.toInt() ?? 0),
+    );
+
     return NutritionDay(
       target: target,
       logs: List<Map<String, dynamic>>.from(logs),
+      waterMl: waterMl,
     );
   }
 
@@ -212,6 +232,7 @@ class NutritionRepository {
     required double proteinG,
     required double carbsG,
     required double fatG,
+    double fiberG = 0,
     required String servingSize,
   }) async {
     final userId = _userId;
@@ -223,6 +244,7 @@ class NutritionRepository {
       fatG: fatG,
       servingSize: servingSize,
     );
+    NutritionValidator.validateMacro(fiberG, 'fiberG');
     final row = await _client
         .from('nutrition_logs')
         .insert({
@@ -234,6 +256,7 @@ class NutritionRepository {
           'protein_g': proteinG,
           'carbs_g': carbsG,
           'fat_g': fatG,
+          'fiber_g': fiberG,
           'serving_size': servingSize.trim(),
         })
         .select('id')
@@ -251,6 +274,7 @@ class NutritionRepository {
     required double proteinG,
     required double carbsG,
     required double fatG,
+    double fiberG = 0,
     required String servingSize,
   }) async {
     final userId = _userId;
@@ -262,6 +286,7 @@ class NutritionRepository {
       fatG: fatG,
       servingSize: servingSize,
     );
+    NutritionValidator.validateMacro(fiberG, 'fiberG');
     final row = await _client
         .from('nutrition_logs')
         .update({
@@ -271,6 +296,7 @@ class NutritionRepository {
           'protein_g': proteinG,
           'carbs_g': carbsG,
           'fat_g': fatG,
+          'fiber_g': fiberG,
           'serving_size': servingSize.trim(),
         })
         .eq('id', id)
@@ -348,6 +374,101 @@ class NutritionRepository {
 
     await _client.from('nutrition_logs').insert(inserts);
     return inserts.length;
+  }
+
+  Future<void> addWater({required DateTime day, required int amountMl}) async {
+    final userId = _userId;
+    if (amountMl <= 0 || amountMl > 10000) {
+      throw ArgumentError.value(amountMl, 'amountMl', 'must be 1..10000');
+    }
+    await _client.from('water_logs').insert({
+      'user_id': userId,
+      'logged_on': _dateOnly(DateTime(day.year, day.month, day.day)),
+      'amount_ml': amountMl,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getSavedMeals() async {
+    final userId = _userId;
+    final rows = await _client
+        .from('saved_meals')
+        .select(
+          'id, name, meal_type, calories, protein_g, carbs_g, fat_g, fiber_g, serving_size',
+        )
+        .eq('user_id', userId)
+        .order('created_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> saveMealTemplate({
+    required String name,
+    required String mealType,
+    required int calories,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+    double fiberG = 0,
+    required String servingSize,
+  }) async {
+    final userId = _userId;
+    NutritionValidator.validateFood(
+      foodName: name,
+      calories: calories,
+      proteinG: proteinG,
+      carbsG: carbsG,
+      fatG: fatG,
+      servingSize: servingSize,
+    );
+    await _client.from('saved_meals').insert({
+      'user_id': userId,
+      'name': name.trim(),
+      'meal_type': normalizeMealType(mealType),
+      'calories': calories,
+      'protein_g': proteinG,
+      'carbs_g': carbsG,
+      'fat_g': fatG,
+      'fiber_g': fiberG,
+      'serving_size': servingSize.trim(),
+    });
+  }
+
+  Future<void> deleteSavedMeal(String id) async {
+    final row = await _client
+        .from('saved_meals')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _userId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) throw StateError('Saved meal was not found.');
+  }
+
+  Future<Map<String, dynamic>> loadAdaptiveHistory() async {
+    final userId = _userId;
+    final cutoff = DateTime.now().subtract(const Duration(days: 14));
+    final biometrics = await _client
+        .from('athlete_biometrics')
+        .select('weight_kg, measured_at')
+        .eq('user_id', userId)
+        .order('measured_at', ascending: false)
+        .limit(14);
+    final logs = await _client
+        .from('nutrition_logs')
+        .select('consumed_at, calories')
+        .eq('user_id', userId)
+        .gte('consumed_at', cutoff.toUtc().toIso8601String());
+    final currentTarget = await _client
+        .from('nutrition_targets')
+        .select('calories')
+        .eq('user_id', userId)
+        .order('effective_from', ascending: false)
+        .limit(1)
+        .maybeSingle();
+    return {
+      'biometrics': List<Map<String, dynamic>>.from(biometrics),
+      'logs': List<Map<String, dynamic>>.from(logs),
+      'currentTarget': currentTarget?['calories'] as num?,
+    };
   }
 
   static const mealLabels = <String, String>{

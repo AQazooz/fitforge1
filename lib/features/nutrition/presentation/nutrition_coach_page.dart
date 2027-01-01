@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../app/fitforge_theme.dart';
+import '../../../app/l10n.dart';
 import '../data/nutrition_intelligence.dart';
 import '../data/nutrition_repository.dart';
 
@@ -11,23 +13,47 @@ class NutritionCoachPage extends StatefulWidget {
   State<NutritionCoachPage> createState() => _NutritionCoachPageState();
 }
 
+class _CoachBundle {
+  const _CoachBundle({required this.recommendation, this.adaptive});
+
+  final NutritionRecommendation recommendation;
+  final AdaptiveNutritionReview? adaptive;
+}
+
 class _NutritionCoachPageState extends State<NutritionCoachPage> {
   late final NutritionRepository _repository;
-  late Future<NutritionRecommendation> _recommendation;
+  late Future<_CoachBundle> _bundle;
 
   @override
   void initState() {
     super.initState();
     _repository = NutritionRepository(Supabase.instance.client);
-    _recommendation = _buildRecommendation();
+    _bundle = _buildRecommendation();
   }
 
-  Future<NutritionRecommendation> _buildRecommendation() async {
+  Future<_CoachBundle> _buildRecommendation() async {
     final context = await _repository.loadNutritionContext();
-    return NutritionIntelligence.calculate(
-      profile: context['profile'] as Map<String, dynamic>,
+    final profile = context['profile'] as Map<String, dynamic>;
+    final recommendation = NutritionIntelligence.calculate(
+      profile: profile,
       biometrics: context['biometrics'] as Map<String, dynamic>?,
     );
+    AdaptiveNutritionReview? adaptive;
+    try {
+      final history = await _repository.loadAdaptiveHistory();
+      final current =
+          (history['currentTarget'] as num?)?.toInt() ??
+          recommendation.calories;
+      adaptive = NutritionIntelligence.adaptiveReview(
+        goal: '${profile['goal'] ?? 'maintenance'}',
+        currentTargetCalories: current,
+        biometricsDesc: history['biometrics'] as List<Map<String, dynamic>>,
+        recentLogs: history['logs'] as List<Map<String, dynamic>>,
+      );
+    } catch (_) {
+      // Optional when user has fewer than 2 body weight records.
+    }
+    return _CoachBundle(recommendation: recommendation, adaptive: adaptive);
   }
 
   Future<void> _apply(NutritionRecommendation recommendation) async {
@@ -56,10 +82,11 @@ class _NutritionCoachPageState extends State<NutritionCoachPage> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Nutrition Coach')),
-      body: FutureBuilder<NutritionRecommendation>(
-        future: _recommendation,
+      appBar: AppBar(title: Text(strings.smartCoachTitle)),
+      body: FutureBuilder<_CoachBundle>(
+        future: _bundle,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
@@ -68,23 +95,69 @@ class _NutritionCoachPageState extends State<NutritionCoachPage> {
             return Center(
               child: FilledButton(
                 onPressed: () =>
-                    setState(() => _recommendation = _buildRecommendation()),
-                child: const Text('Retry'),
+                    setState(() => _bundle = _buildRecommendation()),
+                child: Text(strings.retry),
               ),
             );
           }
-          final recommendation = snapshot.data!;
+          final bundle = snapshot.data!;
+          final recommendation = bundle.recommendation;
+          final adaptive = bundle.adaptive;
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Text(
-                'Your starting nutrition target',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+              Text(
+                strings.isArabic
+                    ? 'هدفك الغذائي المقترح'
+                    : 'Your starting nutrition target',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'An estimate based on your FitForge profile and latest body measurement. Review it and adjust it when needed.',
+              Text(
+                strings.isArabic
+                    ? 'تقدير ذكي بناءً على ملفك الرياضي وآخر قياس للوزن.'
+                    : 'An estimate based on your FitForge profile and latest body measurement. Review it and adjust it when needed.',
               ),
+              if (adaptive != null) ...[
+                const SizedBox(height: 16),
+                Card(
+                  color: FitForgeColors.surfaceStrong,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              strings.adaptiveReviewTitle,
+                              style: const TextStyle(
+                                color: FitForgeColors.lime,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text('${adaptive.suggestedCalories} kcal'),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(adaptive.summary),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${strings.isArabic ? 'تغير الوزن' : 'Weight change'}: ${adaptive.weightDeltaKg >= 0 ? '+' : ''}${adaptive.weightDeltaKg.toStringAsFixed(1)} kg • ${strings.isArabic ? 'متوسط السعرات' : 'Avg intake'}: ${adaptive.averageLoggedCalories} kcal',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: FitForgeColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               _TargetCard(
                 label: 'Calories',
