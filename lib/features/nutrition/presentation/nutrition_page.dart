@@ -30,6 +30,7 @@ class NutritionPage extends ConsumerStatefulWidget {
 
 class _NutritionPageState extends ConsumerState<NutritionPage> {
   late DateTime _selectedDay;
+  bool _copyingYesterday = false;
 
   @override
   void initState() {
@@ -124,6 +125,34 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
     }
   }
 
+  Future<void> _copyYesterdayMeals() async {
+    if (_copyingYesterday) return;
+    final repo = ref.read(nutritionRepositoryProvider);
+    if (repo == null) return;
+    setState(() => _copyingYesterday = true);
+    try {
+      final count = await repo.copyDayMeals(
+        fromDay: _selectedDay.subtract(const Duration(days: 1)),
+        toDay: _selectedDay,
+      );
+      if (!mounted) return;
+      _refresh();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            count == 0
+                ? 'No meals logged on the previous day.'
+                : 'Copied $count meal entries from previous day.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) _showError('Could not copy meals: $error');
+    } finally {
+      if (mounted) setState(() => _copyingYesterday = false);
+    }
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(
       context,
@@ -202,7 +231,20 @@ class _NutritionPageState extends ConsumerState<NutritionPage> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    Text('${day.logs.length} entries'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _copyingYesterday
+                              ? null
+                              : _copyYesterdayMeals,
+                          icon: const Icon(Icons.copy_all_outlined, size: 18),
+                          label: const Text('Copy yesterday'),
+                        ),
+                        const SizedBox(width: 6),
+                        Text('${day.logs.length} entries'),
+                      ],
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -329,6 +371,8 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final remaining = day.remainingCalories;
+    final shares = day.macroEnergyShares;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -342,9 +386,37 @@ class _SummaryCard extends StatelessWidget {
                   'Daily summary',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
-                Text('${day.calories} kcal'),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('${day.calories} kcal'),
+                    if (remaining != null)
+                      Text(
+                        remaining >= 0
+                            ? '$remaining kcal left'
+                            : '${remaining.abs()} kcal over',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: remaining >= 0
+                              ? FitForgeColors.mint
+                              : const Color(0xFFFF9E80),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
+            if (day.calories > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Energy split: P ${shares.proteinPct.toStringAsFixed(0)}% • C ${shares.carbsPct.toStringAsFixed(0)}% • F ${shares.fatPct.toStringAsFixed(0)}%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: FitForgeColors.muted,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             _MacroProgress(
               label: 'Calories',

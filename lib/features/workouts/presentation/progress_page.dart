@@ -104,6 +104,8 @@ class ProgressPage extends ConsumerWidget {
           final weightTrend = WeightTrendSummary.fromBiometrics(
             bundle.biometrics,
           );
+          final streak = ProgressSummary.streakFromHistory(history);
+          final muscleGroups = ProgressSummary.muscleGroupBreakdown(history);
 
           if (history.isEmpty && weightTrend.points.isEmpty) {
             return RefreshIndicator(
@@ -212,6 +214,12 @@ class ProgressPage extends ConsumerWidget {
                       'kg',
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  _ConsistencyHeatmapCard(streak: streak),
+                  if (muscleGroups.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _MuscleDistributionCard(groups: muscleGroups),
+                  ],
                   if (highlights.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     const FitForgeSectionTitle(
@@ -520,6 +528,172 @@ class _StatCard extends StatelessWidget {
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ConsistencyHeatmapCard extends StatelessWidget {
+  const _ConsistencyHeatmapCard({required this.streak});
+
+  final WorkoutStreakMetrics streak;
+
+  @override
+  Widget build(BuildContext context) {
+    final streakText = streak.consecutiveActiveWeeks == 1
+        ? '1 week streak'
+        : '${streak.consecutiveActiveWeeks} weeks streak';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '14-day consistency',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: FitForgeColors.surfaceStrong,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: FitForgeColors.lime.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 16,
+                        color: FitForgeColors.lime,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        streakText,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: FitForgeColors.lime,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: streak.last14DaysActivity
+                  .map(
+                    (active) => Expanded(
+                      child: Container(
+                        height: 22,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? FitForgeColors.lime
+                              : FitForgeColors.surfaceStrong,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: active
+                                ? FitForgeColors.lime
+                                : FitForgeColors.outline,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${streak.activeDaysLast14Days} active training days in the last 2 weeks',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: FitForgeColors.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MuscleDistributionCard extends StatelessWidget {
+  const _MuscleDistributionCard({required this.groups});
+
+  final List<MuscleGroupVolume> groups;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = groups.take(6).toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '30-day muscle distribution',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Sets logged by muscle group',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: FitForgeColors.muted),
+            ),
+            const SizedBox(height: 14),
+            ...top.map((group) {
+              final ratio = (group.sharePct / 100).clamp(0.05, 1.0);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          group.muscleGroup,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          '${group.sets} sets • ${group.sharePct.toStringAsFixed(0)}%',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: FitForgeColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    LinearProgressIndicator(
+                      value: ratio,
+                      color: FitForgeColors.mint,
+                      backgroundColor: FitForgeColors.surfaceStrong,
+                    ),
+                  ],
+                ),
+              );
+            }),
           ],
         ),
       ),

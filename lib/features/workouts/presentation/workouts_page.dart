@@ -543,12 +543,59 @@ class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
         repsMin: result.repsMin,
         repsMax: result.repsMax,
         restSeconds: result.restSeconds,
+        notes: result.notes,
       );
       _refresh();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not add exercise: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _editExerciseNote(Map<String, dynamic> item) async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final controller = TextEditingController(
+      text: (item['notes'] as String?) ?? '',
+    );
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pinned exercise note'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Cue, seat setting, or tempo',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updated == null) return;
+    try {
+      await repo.updatePlanExerciseNotes(
+        planExerciseId: item['id'] as String,
+        notes: updated,
+      );
+      _refresh();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update note: $error')),
         );
       }
     }
@@ -622,18 +669,32 @@ class _WorkoutDayPageState extends ConsumerState<WorkoutDayPage> {
                   ...exercises.map((item) {
                     final exercise =
                         item['exercises'] as Map<String, dynamic>? ?? {};
+                    final note = (item['notes'] as String?)?.trim() ?? '';
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
                         title: Text('${exercise['name'] ?? 'Exercise'}'),
                         subtitle: Text(
-                          '${item['sets'] ?? 0} sets • ${item['reps_min'] ?? '-'}-${item['reps_max'] ?? '-'} reps • ${item['rest_seconds'] ?? 0}s rest',
+                          note.isEmpty
+                              ? '${item['sets'] ?? 0} sets • ${item['reps_min'] ?? '-'}-${item['reps_max'] ?? '-'} reps • ${item['rest_seconds'] ?? 0}s rest'
+                              : '${item['sets'] ?? 0} sets • ${item['reps_min'] ?? '-'}-${item['reps_max'] ?? '-'} reps • ${item['rest_seconds'] ?? 0}s rest\nNote: $note',
                         ),
-                        trailing: IconButton(
-                          tooltip: 'Remove exercise',
-                          onPressed: () =>
-                              _removeExercise(item['id'] as String),
-                          icon: const Icon(Icons.delete_outline),
+                        isThreeLine: note.isNotEmpty,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit note',
+                              onPressed: () => _editExerciseNote(item),
+                              icon: const Icon(Icons.sticky_note_2_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Remove exercise',
+                              onPressed: () =>
+                                  _removeExercise(item['id'] as String),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
                         ),
                       ),
                     );
@@ -708,6 +769,7 @@ class _SetFieldGroup {
 class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
   final Map<String, List<_SetFieldGroup>> _fields = {};
   final _notesController = TextEditingController();
+  Map<String, ExerciseHistorySnapshot> _snapshots = const {};
   bool _saving = false;
 
   Timer? _restTimer;
@@ -722,6 +784,23 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
       final id = item['exercise_id'] as String;
       final count = (item['sets'] as num?)?.toInt() ?? 1;
       _fields[id] = List.generate(count, (_) => _SetFieldGroup());
+    }
+    Future.microtask(_loadHistory);
+  }
+
+  Future<void> _loadHistory() async {
+    final repo = ref.read(workoutRepositoryProvider);
+    if (repo == null) return;
+    final ids = widget.exercises
+        .map((e) => e['exercise_id'] as String?)
+        .whereType<String>()
+        .toList();
+    if (ids.isEmpty) return;
+    try {
+      final result = await repo.getLastPerformanceForExercises(ids);
+      if (mounted) setState(() => _snapshots = result);
+    } catch (_) {
+      // Non-fatal: session remains fully usable without prior history.
     }
   }
 
@@ -774,6 +853,52 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
     setState(() {
       _fields.putIfAbsent(exerciseId, () => []).add(_SetFieldGroup());
     });
+  }
+
+  void _stepWeight(_SetFieldGroup group, double delta) {
+    final current = double.tryParse(group.weight.text.trim()) ?? 0;
+    final next = (current + delta).clamp(0, 1000).toDouble();
+    setState(() {
+      group.weight.text = next % 1 == 0
+          ? next.toStringAsFixed(0)
+          : next.toStringAsFixed(1);
+    });
+  }
+
+  void _fillPreviousSets(String exerciseId) {
+    final snapshot = _snapshots[exerciseId];
+    final sets = _fields[exerciseId];
+    if (snapshot == null || sets == null || snapshot.lastSets.isEmpty) return;
+
+    setState(() {
+      for (var i = 0; i < sets.length; i++) {
+        final prev = i < snapshot.lastSets.length
+            ? snapshot.lastSets[i]
+            : snapshot.lastSets.last;
+        if (prev.weightKg != null) {
+          sets[i].weight.text = prev.weightKg! % 1 == 0
+              ? prev.weightKg!.toStringAsFixed(0)
+              : prev.weightKg!.toStringAsFixed(1);
+        }
+        if (prev.reps != null) {
+          sets[i].reps.text = '${prev.reps}';
+        }
+        if (prev.rir != null) {
+          sets[i].rir.text = prev.rir! % 1 == 0
+              ? prev.rir!.toStringAsFixed(0)
+              : prev.rir!.toStringAsFixed(1);
+        }
+      }
+    });
+  }
+
+  Future<void> _showPlateCalculator(double initialWeightKg) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _PlateCalculatorDialog(
+        initialKg: initialWeightKg > 0 ? initialWeightKg : 60,
+      ),
+    );
   }
 
   Future<void> _complete() async {
@@ -837,8 +962,13 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
 
     setState(() => _saving = true);
     try {
+      final loggedByExercise =
+          <String, List<({double? weightKg, int? reps})>>{};
+      final exerciseNames = <String, String>{};
       for (final item in widget.exercises) {
         final id = item['exercise_id'] as String;
+        final ex = item['exercises'] as Map<String, dynamic>?;
+        exerciseNames[id] = '${ex?['name'] ?? 'Exercise'}';
         final sets = _fields[id] ?? const [];
         for (var i = 0; i < sets.length; i++) {
           final set = sets[i];
@@ -846,6 +976,10 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
           final weight = double.tryParse(set.weight.text.trim());
           final rir = double.tryParse(set.rir.text.trim());
           if (reps == null && weight == null && rir == null) continue;
+          loggedByExercise.putIfAbsent(id, () => []).add((
+            weightKg: weight,
+            reps: reps,
+          ));
           await repo.logSet(
             workoutLogId: widget.sessionId,
             exerciseId: id,
@@ -861,6 +995,48 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
         notes: _notesController.text,
       );
       ref.invalidate(recentWorkoutSessionsProvider);
+      if (!mounted) return;
+
+      final prs = WorkoutPrDetector.detectNewPrs(
+        baselines: _snapshots,
+        exerciseNames: exerciseNames,
+        loggedByExercise: loggedByExercise,
+      );
+      if (prs.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.emoji_events_rounded, color: FitForgeColors.lime),
+                SizedBox(width: 8),
+                Expanded(child: Text('New Personal Records!')),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: prs
+                  .map(
+                    (pr) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '${pr.exerciseName}: ${pr.weightKg.toStringAsFixed(1)} kg × ${pr.reps} (Est. 1RM ${pr.estimated1RmKg.toStringAsFixed(1)} kg)',
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Awesome'),
+              ),
+            ],
+          ),
+        );
+      }
+
       if (!mounted) return;
       final router = GoRouter.maybeOf(context);
       if (router != null) {
@@ -900,6 +1076,20 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
               final exerciseId = item['exercise_id'] as String;
               final sets = _fields[exerciseId] ?? const [];
               final restSeconds = (item['rest_seconds'] as num?)?.toInt() ?? 90;
+              final repsMin = (item['reps_min'] as num?)?.toInt();
+              final repsMax = (item['reps_max'] as num?)?.toInt();
+              final pinnedNote = (item['notes'] as String?)?.trim() ?? '';
+              final snapshot = _snapshots[exerciseId];
+              final suggestedKg = snapshot?.suggestedWeightKg(
+                targetRepsMax: repsMax,
+              );
+              final initialPlateWeight =
+                  double.tryParse(
+                    sets.isNotEmpty ? sets.first.weight.text.trim() : '',
+                  ) ??
+                  suggestedKg ??
+                  60;
+
               return Card(
                 margin: const EdgeInsets.only(bottom: 16),
                 child: Padding(
@@ -911,11 +1101,28 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
-                            child: Text(
-                              '${exercise['name'] ?? 'Exercise'}',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${exercise['name'] ?? 'Exercise'}',
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                                if (repsMin != null && repsMax != null)
+                                  Text(
+                                    'Target: $repsMin–$repsMax reps',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: FitForgeColors.muted),
+                                  ),
+                              ],
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Plate calculator',
+                            onPressed: () =>
+                                _showPlateCalculator(initialPlateWeight),
+                            icon: const Icon(Icons.calculate_outlined),
                           ),
                           TextButton.icon(
                             onPressed: () => _startRestTimer(restSeconds),
@@ -924,66 +1131,234 @@ class _WorkoutSessionPageState extends ConsumerState<WorkoutSessionPage> {
                           ),
                         ],
                       ),
+                      if (pinnedNote.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: FitForgeColors.surfaceStrong,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: FitForgeColors.outline),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.push_pin_outlined,
+                                size: 15,
+                                color: FitForgeColors.mint,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  pinnedNote,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (snapshot != null && snapshot.lastSets.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (suggestedKg != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: FitForgeColors.surfaceStrong,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: FitForgeColors.lime.withValues(
+                                      alpha: 0.4,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Next target: ${suggestedKg.toStringAsFixed(1)} kg',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: FitForgeColors.lime,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            TextButton.icon(
+                              onPressed: () => _fillPreviousSets(exerciseId),
+                              icon: const Icon(Icons.history, size: 16),
+                              label: const Text('Fill previous'),
+                            ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       ...sets.asMap().entries.map((entry) {
                         final f = entry.value;
+                        final prevSet =
+                            snapshot != null &&
+                                entry.key < snapshot.lastSets.length
+                            ? snapshot.lastSets[entry.key]
+                            : null;
+                        final typedWeight = double.tryParse(
+                          f.weight.text.trim(),
+                        );
+                        final typedReps = int.tryParse(f.reps.text.trim());
+                        final isPr = WorkoutPrDetector.isLivePr(
+                          baseline: snapshot,
+                          weightKg: typedWeight,
+                          reps: typedReps,
+                        );
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              SizedBox(
-                                width: 24,
-                                child: Text('${entry.key + 1}'),
-                              ),
-                              Expanded(
-                                child: TextField(
-                                  controller: f.weight,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
+                              Row(
+                                children: [
+                                  SizedBox(
+                                    width: 24,
+                                    child: Text('${entry.key + 1}'),
+                                  ),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: f.weight,
+                                      onChanged: (_) => setState(() {}),
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      decoration: InputDecoration(
+                                        labelText: 'kg',
+                                        hintText: prevSet?.weightKg
+                                            ?.toStringAsFixed(0),
                                       ),
-                                  decoration: const InputDecoration(
-                                    labelText: 'kg',
+                                    ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: f.reps,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'reps',
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: f.rir,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: f.reps,
+                                      onChanged: (_) => setState(() {}),
+                                      keyboardType: TextInputType.number,
+                                      decoration: InputDecoration(
+                                        labelText: 'reps',
+                                        hintText: prevSet?.reps?.toString(),
                                       ),
-                                  decoration: const InputDecoration(
-                                    labelText: 'RIR',
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: f.rir,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      decoration: const InputDecoration(
+                                        labelText: 'RIR',
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Mark set complete & start rest',
+                                    onPressed: () {
+                                      setState(() => f.done = !f.done);
+                                      if (f.done) _startRestTimer(restSeconds);
+                                    },
+                                    icon: Icon(
+                                      f.done
+                                          ? Icons.check_circle
+                                          : Icons.radio_button_unchecked,
+                                      color: f.done
+                                          ? FitForgeColors.lime
+                                          : FitForgeColors.muted,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                tooltip: 'Mark set complete & start rest',
-                                onPressed: () {
-                                  setState(() => f.done = !f.done);
-                                  if (f.done) _startRestTimer(restSeconds);
-                                },
-                                icon: Icon(
-                                  f.done
-                                      ? Icons.check_circle
-                                      : Icons.radio_button_unchecked,
-                                  color: f.done
-                                      ? FitForgeColors.lime
-                                      : FitForgeColors.muted,
-                                ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  const SizedBox(width: 24),
+                                  InkWell(
+                                    onTap: () => _stepWeight(f, -2.5),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        '−2.5 kg',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: FitForgeColors.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: () => _stepWeight(f, 2.5),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        '+2.5 kg',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: FitForgeColors.mint,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (prevSet != null)
+                                    Text(
+                                      'Last: ${prevSet.formatCompact()}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: FitForgeColors.muted,
+                                      ),
+                                    ),
+                                  if (isPr) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: FitForgeColors.lime,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'PR',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.black,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ),
@@ -1349,6 +1724,7 @@ class _DayExerciseFormResult {
     required this.repsMin,
     required this.repsMax,
     required this.restSeconds,
+    this.notes,
   });
 
   final String exerciseId;
@@ -1356,6 +1732,7 @@ class _DayExerciseFormResult {
   final int repsMin;
   final int repsMax;
   final int restSeconds;
+  final String? notes;
 }
 
 class _AddExerciseDialog extends StatefulWidget {
@@ -1372,6 +1749,7 @@ class _AddExerciseDialogState extends State<_AddExerciseDialog> {
   final _repsMin = TextEditingController(text: '8');
   final _repsMax = TextEditingController(text: '12');
   final _rest = TextEditingController(text: '90');
+  final _notes = TextEditingController();
   String? _exerciseId;
 
   @override
@@ -1384,7 +1762,7 @@ class _AddExerciseDialogState extends State<_AddExerciseDialog> {
 
   @override
   void dispose() {
-    for (final c in [_sets, _repsMin, _repsMax, _rest]) {
+    for (final c in [_sets, _repsMin, _repsMax, _rest, _notes]) {
       c.dispose();
     }
     super.dispose();
@@ -1465,6 +1843,14 @@ class _AddExerciseDialogState extends State<_AddExerciseDialog> {
                   return n == null || n < 0 || n > 600 ? 'Enter 0–600' : null;
                 },
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _notes,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Pinned note (optional)',
+                ),
+              ),
             ],
           ),
         ),
@@ -1487,10 +1873,122 @@ class _AddExerciseDialogState extends State<_AddExerciseDialog> {
                 repsMin: int.parse(_repsMin.text),
                 repsMax: int.parse(_repsMax.text),
                 restSeconds: int.parse(_rest.text),
+                notes: _notes.text,
               ),
             );
           },
           child: const Text('Add'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlateCalculatorDialog extends StatefulWidget {
+  const _PlateCalculatorDialog({required this.initialKg});
+
+  final double initialKg;
+
+  @override
+  State<_PlateCalculatorDialog> createState() => _PlateCalculatorDialogState();
+}
+
+class _PlateCalculatorDialogState extends State<_PlateCalculatorDialog> {
+  late final TextEditingController _targetController;
+  double _barKg = 20;
+
+  @override
+  void initState() {
+    super.initState();
+    _targetController = TextEditingController(
+      text: widget.initialKg % 1 == 0
+          ? widget.initialKg.toStringAsFixed(0)
+          : widget.initialKg.toStringAsFixed(1),
+    );
+  }
+
+  @override
+  void dispose() {
+    _targetController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final target = double.tryParse(_targetController.text.trim()) ?? _barKg;
+    final breakdown = BarbellPlateCalculator.calculate(
+      targetKg: target,
+      barKg: _barKg,
+    );
+
+    return AlertDialog(
+      title: const Text('Barbell plate calculator'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _targetController,
+              onChanged: (_) => setState(() {}),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Target weight (kg)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [20.0, 15.0].map((bar) {
+                final selected = _barKg == bar;
+                return ChoiceChip(
+                  label: Text('${bar.toStringAsFixed(0)} kg bar'),
+                  selected: selected,
+                  onSelected: (_) => setState(() => _barKg = bar),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              breakdown.platesPerSide.isEmpty
+                  ? 'No plates needed (bar weight only).'
+                  : 'Load each side:',
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            if (breakdown.platesPerSide.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: breakdown.platesPerSide
+                    .map(
+                      (p) => Chip(
+                        label: Text(
+                          '${p % 1 == 0 ? p.toStringAsFixed(0) : p.toStringAsFixed(2)} kg',
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            if (breakdown.remainderKg > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Closest load: ${breakdown.achievableKg.toStringAsFixed(1)} kg',
+                style: const TextStyle(color: FitForgeColors.muted),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Done'),
         ),
       ],
     );
