@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../../app/fitforge_theme.dart';
 import '../../../app/l10n.dart';
 import '../../../app/locale_provider.dart';
+import '../../../app/studio_widgets.dart';
 import '../../../app/transitions.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/auth_shell.dart';
+import '../../nutrition/data/nutrition_repository.dart';
 import '../data/dashboard_repository.dart';
 
 final dashboardRepositoryProvider = Provider<DashboardRepository?>((ref) {
@@ -82,6 +84,7 @@ class HomePage extends ConsumerWidget {
           const SizedBox(width: 12),
         ],
       ),
+      extendBody: true,
       body: snapshot.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => Center(
@@ -93,37 +96,56 @@ class HomePage extends ConsumerWidget {
         ),
         data: (data) => RefreshIndicator(
           onRefresh: () => ref.refresh(dashboardSnapshotProvider.future),
-          child: _Dashboard(snapshot: data, strings: strings),
+          child: _Dashboard(
+            snapshot: data,
+            strings: strings,
+            onQuickWater: () async {
+              final client = SupabaseConfig.client;
+              if (client == null) {
+                context.push('/nutrition');
+                return;
+              }
+              await NutritionRepository(
+                client,
+              ).addWater(day: DateTime.now(), amountMl: 250);
+              ref.invalidate(dashboardSnapshotProvider);
+            },
+          ),
         ),
       ),
       bottomNavigationBar: MediaQuery.sizeOf(context).width < 700
-          ? NavigationBar(
+          ? FitForgeFloatingNavDock(
               selectedIndex: 0,
-              onDestinationSelected: (index) {
+              onSelected: (index) {
                 const routes = [
                   '/home',
                   '/workouts',
                   '/nutrition',
                   '/progress',
+                  '/profile',
                 ];
                 if (index > 0) context.push(routes[index]);
               },
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.grid_view_rounded),
+              items: [
+                FitForgeDockItem(
+                  icon: Icons.grid_view_rounded,
                   label: strings.homeNav,
                 ),
-                NavigationDestination(
-                  icon: const Icon(Icons.fitness_center_rounded),
+                FitForgeDockItem(
+                  icon: Icons.fitness_center_rounded,
                   label: strings.trainNav,
                 ),
-                NavigationDestination(
-                  icon: const Icon(Icons.restaurant_rounded),
+                FitForgeDockItem(
+                  icon: Icons.restaurant_rounded,
                   label: strings.nutritionNav,
                 ),
-                NavigationDestination(
-                  icon: const Icon(Icons.insights_rounded),
+                FitForgeDockItem(
+                  icon: Icons.insights_rounded,
                   label: strings.progressNav,
+                ),
+                FitForgeDockItem(
+                  icon: Icons.person_rounded,
+                  label: strings.profileTooltip,
                 ),
               ],
             )
@@ -133,20 +155,107 @@ class HomePage extends ConsumerWidget {
 }
 
 class _Dashboard extends StatelessWidget {
-  const _Dashboard({required this.snapshot, required this.strings});
+  const _Dashboard({
+    required this.snapshot,
+    required this.strings,
+    required this.onQuickWater,
+  });
   final DashboardSnapshot snapshot;
   final AppStrings strings;
+  final VoidCallback onQuickWater;
 
   @override
   Widget build(BuildContext context) {
     final profile = snapshot.profile;
     final name = (profile?['display_name'] as String?)?.trim();
+    final ar = strings.isArabic;
+    final weightVal = snapshot.latestBiometrics?['weight_kg'];
+    final weightText = weightVal == null
+        ? (ar ? 'أضف الوزن' : 'Log weight')
+        : '${(weightVal is num ? weightVal.toDouble() : double.tryParse('$weightVal') ?? 0).toStringAsFixed(1)} kg';
+    final planTitle = (snapshot.activePlanName?.trim().isNotEmpty ?? false)
+        ? snapshot.activePlanName!
+        : (ar ? 'يوم الدفع • Push Day' : 'Push Day');
+
+    final bentoStack = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FitForgeAnimatedEntrance(
+          delayMs: 60,
+          child: FitForgeQuickLogChipRow(
+            actions: [
+              FitForgeQuickChipAction(
+                icon: Icons.restaurant_rounded,
+                label: ar ? '+ وجبة سريعة' : '+ Quick meal',
+                accent: FitForgeColors.coral,
+                onTap: () => context.push('/nutrition'),
+              ),
+              FitForgeQuickChipAction(
+                icon: Icons.water_drop_rounded,
+                label: '+250 ml',
+                accent: FitForgeColors.mint,
+                onTap: onQuickWater,
+              ),
+              FitForgeQuickChipAction(
+                icon: Icons.monitor_weight_outlined,
+                label: ar ? 'تحديث الوزن' : 'Update weight',
+                accent: FitForgeColors.lime,
+                onTap: () => context.push('/biometrics'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        FitForgeAnimatedEntrance(
+          delayMs: 100,
+          child: FitForgeNutritionHydrationBento(
+            nutritionTitle: strings.nutritionNav,
+            caloriesText: '${snapshot.todayCalories}',
+            caloriesTargetText: ar
+                ? '/ ${snapshot.calorieTarget} سعرة'
+                : '/ ${snapshot.calorieTarget} kcal',
+            calorieProgress: snapshot.calorieTarget <= 0
+                ? 0
+                : snapshot.todayCalories / snapshot.calorieTarget,
+            macroSummary:
+                'P ${snapshot.todayProteinG.toStringAsFixed(0)}g • C ${snapshot.todayCarbsG.toStringAsFixed(0)}g • F ${snapshot.todayFatG.toStringAsFixed(0)}g',
+            hydrationTitle: ar ? 'الترطيب' : 'Hydration',
+            waterText: '${snapshot.todayWaterMl} ml',
+            waterTargetText: '/ 2500 ml',
+            waterProgress: snapshot.todayWaterMl / 2500,
+            quickWaterLabel: '+250 ml',
+            onTapNutrition: () => context.push('/nutrition'),
+            onTapHydration: () => context.push('/nutrition'),
+            onAddWater: onQuickWater,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FitForgeAnimatedEntrance(
+          delayMs: 140,
+          child: FitForgeConsistencyHeatmapCard(
+            title: strings.progressNav,
+            sessionsBadge: ar
+                ? '${snapshot.completedSessions} جلسات'
+                : '${snapshot.completedSessions} sessions',
+            windowLabel: ar ? 'آخر 14 يوم' : 'Last 14 days',
+            adherenceLabel: ar
+                ? 'نشاط مستمر'
+                : '${snapshot.completedSessions} logged',
+            activeDays: snapshot.heatmapDays.length == 14
+                ? snapshot.heatmapDays
+                : const [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            onTap: () => context.push('/progress'),
+          ),
+        ),
+      ],
+    );
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
         return ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(wide ? 48 : 20, 18, wide ? 48 : 20, 40),
+          padding: EdgeInsets.fromLTRB(wide ? 48 : 20, 14, wide ? 48 : 20, 108),
           children: [
             Center(
               child: ConstrainedBox(
@@ -155,48 +264,121 @@ class _Dashboard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     FitForgeAnimatedEntrance(
-                      child: _Hero(
-                        name: name,
-                        goal: strings.goalBadge(profile?['goal'] as String?),
-                        strings: strings,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              strings.goalBadge(profile?['goal'] as String?),
+                              style: TextStyle(
+                                color: FitForgeColors.lime,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: ar ? 0 : 1.5,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              strings.heroGreeting(name),
+                              style: Theme.of(context).textTheme.headlineMedium
+                                  ?.copyWith(fontWeight: FontWeight.w900),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              strings.heroSubtitle,
+                              style: const TextStyle(
+                                color: FitForgeColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    FitForgeAnimatedEntrance(
+                      delayMs: 30,
+                      child: FitForgeCommandWorkoutCard(
+                        planLabel: strings.trainingPlanTitle,
+                        planBadge: ar
+                            ? '${snapshot.planCount} خطط'
+                            : '${snapshot.planCount} plans',
+                        planTitle: planTitle,
+                        durationLabel: ar ? 'خطة نشطة' : 'Active split',
+                        weightLabel: weightText,
+                        startButtonLabel: strings.startWorkout,
+                        exercises: ar
+                            ? const [
+                                FitForgeExerciseMini(
+                                  name: 'صدر مستوي',
+                                  scheme: '4×8',
+                                ),
+                                FitForgeExerciseMini(
+                                  name: 'أكتاف دمبل',
+                                  scheme: '3×10',
+                                ),
+                                FitForgeExerciseMini(
+                                  name: 'ترايسبس حبل',
+                                  scheme: '3×12',
+                                ),
+                              ]
+                            : const [
+                                FitForgeExerciseMini(
+                                  name: 'Bench Press',
+                                  scheme: '4×8',
+                                ),
+                                FitForgeExerciseMini(
+                                  name: 'DB Shoulder',
+                                  scheme: '3×10',
+                                ),
+                                FitForgeExerciseMini(
+                                  name: 'Rope Pushdown',
+                                  scheme: '3×12',
+                                ),
+                              ],
+                        onStartWorkout: () => context.push('/workouts'),
+                        onTapCard: () => context.push('/workouts'),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     if (wide)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            flex: 6,
-                            child: FitForgeAnimatedEntrance(
-                              delayMs: 70,
-                              child: _Metrics(
-                                data: snapshot.latestBiometrics,
-                                strings: strings,
-                              ),
-                            ),
-                          ),
+                          Expanded(flex: 6, child: bentoStack),
                           const SizedBox(width: 24),
                           Expanded(
                             flex: 5,
-                            child: FitForgeAnimatedEntrance(
-                              delayMs: 130,
-                              child: _Actions(strings: strings),
+                            child: Column(
+                              children: [
+                                FitForgeAnimatedEntrance(
+                                  delayMs: 120,
+                                  child: _Metrics(
+                                    data: snapshot.latestBiometrics,
+                                    strings: strings,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                FitForgeAnimatedEntrance(
+                                  delayMs: 160,
+                                  child: _Actions(strings: strings),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       )
                     else ...[
+                      bentoStack,
+                      const SizedBox(height: 20),
                       FitForgeAnimatedEntrance(
-                        delayMs: 70,
+                        delayMs: 180,
                         child: _Metrics(
                           data: snapshot.latestBiometrics,
                           strings: strings,
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 20),
                       FitForgeAnimatedEntrance(
-                        delayMs: 130,
+                        delayMs: 210,
                         child: _Actions(strings: strings),
                       ),
                     ],
@@ -209,64 +391,6 @@ class _Dashboard extends StatelessWidget {
       },
     );
   }
-}
-
-class _Hero extends StatelessWidget {
-  const _Hero({required this.name, required this.goal, required this.strings});
-  final String? name;
-  final String goal;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(28),
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(26),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFF162724), Color(0xFF121820)],
-      ),
-      border: Border.all(color: const Color(0xFF28423B)),
-    ),
-    child: Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      runSpacing: 24,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              goal,
-              style: TextStyle(
-                color: FitForgeColors.lime,
-                fontWeight: FontWeight.w800,
-                letterSpacing: strings.isArabic ? 0 : 1.5,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              strings.heroGreeting(name),
-              style: Theme.of(
-                context,
-              ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              strings.heroSubtitle,
-              style: const TextStyle(color: FitForgeColors.muted),
-            ),
-          ],
-        ),
-        FilledButton.icon(
-          onPressed: () => context.push('/workouts'),
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: Text(strings.startWorkout),
-        ),
-      ],
-    ),
-  );
 }
 
 class _Metrics extends StatelessWidget {

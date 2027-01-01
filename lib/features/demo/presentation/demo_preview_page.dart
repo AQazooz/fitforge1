@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/fitforge_theme.dart';
+import '../../../app/studio_widgets.dart';
 import '../../../app/transitions.dart';
 import '../../../app/unit_converter.dart';
 import '../../workouts/data/workout_repository.dart';
@@ -207,6 +208,7 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
     return Directionality(
       textDirection: _arabic ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
+        extendBody: screenWidth < 900,
         appBar: AppBar(
           leading: router == null
               ? null
@@ -307,37 +309,22 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
           },
         ),
         bottomNavigationBar: screenWidth < 900
-            ? NavigationBar(
+            ? FitForgeFloatingNavDock(
                 selectedIndex: _selectedIndex,
-                onDestinationSelected: _select,
-                destinations: _destinations,
+                onSelected: _select,
+                items: _dockItems,
               )
             : null,
       ),
     );
   }
 
-  List<NavigationDestination> get _destinations => [
-    NavigationDestination(
-      icon: const Icon(Icons.grid_view_rounded),
-      label: _strings.home,
-    ),
-    NavigationDestination(
-      icon: const Icon(Icons.fitness_center_rounded),
-      label: _strings.train,
-    ),
-    NavigationDestination(
-      icon: const Icon(Icons.restaurant_rounded),
-      label: _strings.nutrition,
-    ),
-    NavigationDestination(
-      icon: const Icon(Icons.insights_rounded),
-      label: _strings.progress,
-    ),
-    NavigationDestination(
-      icon: const Icon(Icons.person_rounded),
-      label: _strings.profileNav,
-    ),
+  List<FitForgeDockItem> get _dockItems => [
+    FitForgeDockItem(icon: Icons.grid_view_rounded, label: _strings.home),
+    FitForgeDockItem(icon: Icons.fitness_center_rounded, label: _strings.train),
+    FitForgeDockItem(icon: Icons.restaurant_rounded, label: _strings.nutrition),
+    FitForgeDockItem(icon: Icons.insights_rounded, label: _strings.progress),
+    FitForgeDockItem(icon: Icons.person_rounded, label: _strings.profileNav),
   ];
 
   List<NavigationRailDestination> get _railDestinations => [
@@ -367,11 +354,21 @@ class _DemoPreviewPageState extends State<DemoPreviewPage> {
     0 => _DemoHome(
       strings: _strings,
       athleteName: _arabic ? _athleteNameAr : _athleteNameEn,
+      activePlanName: _plans.isEmpty
+          ? (_arabic ? 'Push Day • يوم الدفع' : 'Push Day')
+          : _plans.first.name,
       planCount: _plans.length,
       totalCalories: _totalCalories,
+      totalProteinG: _meals.fold<double>(0, (s, m) => s + m.protein),
+      totalCarbsG: _meals.fold<double>(0, (s, m) => s + m.carbs),
+      totalFatG: _meals.fold<double>(0, (s, m) => s + m.fat),
+      waterMl: _waterMl,
       completedSessions: _completedSessions,
       weightKg: _weightKg,
       unitSystem: _unitSystem,
+      onAddWater: () => _addWater(250),
+      onQuickAddMeal: _addMeal,
+      onQuickUpdateWeight: _updateWeight,
       onNavigateTab: _select,
     ),
     1 => _DemoWorkouts(
@@ -436,26 +433,64 @@ class _DemoHome extends StatelessWidget {
   const _DemoHome({
     required this.strings,
     required this.athleteName,
+    required this.activePlanName,
     required this.planCount,
     required this.totalCalories,
+    required this.totalProteinG,
+    required this.totalCarbsG,
+    required this.totalFatG,
+    required this.waterMl,
     required this.completedSessions,
     required this.weightKg,
     required this.unitSystem,
+    required this.onAddWater,
+    required this.onQuickAddMeal,
+    required this.onQuickUpdateWeight,
     required this.onNavigateTab,
   });
 
   final DemoStrings strings;
   final String athleteName;
+  final String activePlanName;
   final int planCount;
   final int totalCalories;
+  final double totalProteinG;
+  final double totalCarbsG;
+  final double totalFatG;
+  final int waterMl;
   final int completedSessions;
   final double weightKg;
   final String unitSystem;
+  final VoidCallback onAddWater;
+  final ValueChanged<_DemoMeal> onQuickAddMeal;
+  final ValueChanged<double> onQuickUpdateWeight;
   final ValueChanged<int> onNavigateTab;
+
+  Future<void> _openQuickMealDialog(BuildContext context) async {
+    final added = await showDialog<_DemoMeal>(
+      context: context,
+      builder: (_) => _DemoMealDialog(arabic: strings.arabic),
+    );
+    if (added != null) onQuickAddMeal(added);
+  }
+
+  Future<void> _openQuickWeightDialog(BuildContext context) async {
+    final updated = await showDialog<double>(
+      context: context,
+      builder: (_) => _DemoWeightDialog(
+        arabic: strings.arabic,
+        weightKg: weightKg,
+        unitSystem: unitSystem,
+      ),
+    );
+    if (updated != null) onQuickUpdateWeight(updated);
+  }
 
   @override
   Widget build(BuildContext context) {
     final ar = strings.arabic;
+    final adherencePct = ((completedSessions / 14).clamp(0.0, 1.0) * 100)
+        .round();
     return _DemoColumn(
       eyebrow: ar ? 'ابنِ أفضل نسخة منك' : 'BUILD YOUR BEST',
       title: ar ? 'مستعد يا $athleteName؟' : 'Ready, $athleteName?',
@@ -464,88 +499,91 @@ class _DemoHome extends StatelessWidget {
           : 'Every section is interactive — add plans, meals, and metrics.',
       cards: [
         FitForgeAnimatedEntrance(
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF162724), Color(0xFF121820)],
-              ),
-              border: Border.all(color: const Color(0xFF28423B)),
+          child: FitForgeCommandWorkoutCard(
+            planLabel: ar ? 'خطة التدريب' : 'Training plan',
+            planBadge: ar ? '$planCount خطط' : '$planCount plans',
+            planTitle: activePlanName,
+            durationLabel: ar ? '55 د • 6 تمارين' : '55m • 6 exercises',
+            weightLabel: UnitConverter.formatWeight(
+              weightKg,
+              unitSystem,
+              arabic: ar,
             ),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ar ? 'الوزن الحالي' : 'Current weight',
-                      style: const TextStyle(
-                        color: FitForgeColors.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      UnitConverter.formatWeight(
-                        weightKg,
-                        unitSystem,
-                        arabic: ar,
-                      ),
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            color: FitForgeColors.lime,
-                          ),
-                    ),
+            startButtonLabel: ar ? 'ابدأ التمرين' : 'Start training',
+            exercises: ar
+                ? const [
+                    FitForgeExerciseMini(name: 'صدر مستوي', scheme: '4×8'),
+                    FitForgeExerciseMini(name: 'أكتاف دمبل', scheme: '3×10'),
+                    FitForgeExerciseMini(name: 'ترايسبس حبل', scheme: '3×12'),
+                  ]
+                : const [
+                    FitForgeExerciseMini(name: 'Bench Press', scheme: '4×8'),
+                    FitForgeExerciseMini(name: 'DB Shoulder', scheme: '3×10'),
+                    FitForgeExerciseMini(name: 'Rope Pushdown', scheme: '3×12'),
                   ],
-                ),
-                FilledButton.icon(
-                  onPressed: () => onNavigateTab(1),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(ar ? 'ابدأ التمرين' : 'Start training'),
-                ),
-              ],
-            ),
+            onStartWorkout: () => onNavigateTab(1),
+            onTapCard: () => onNavigateTab(1),
           ),
         ),
+        const SizedBox(height: 12),
         FitForgeAnimatedEntrance(
-          delayMs: 60,
-          child: _DemoCard(
-            icon: Icons.fitness_center_rounded,
-            title: 'Training plan',
-            value: ar
-                ? '$planCount خطط • يوم الدفع'
-                : 'Push day • 4 exercises ($planCount plans)',
-            onTap: () => onNavigateTab(1),
+          delayMs: 50,
+          child: FitForgeQuickLogChipRow(
+            actions: [
+              FitForgeQuickChipAction(
+                icon: Icons.restaurant_rounded,
+                label: ar ? '+ وجبة سريعة' : '+ Quick meal',
+                accent: FitForgeColors.coral,
+                onTap: () => _openQuickMealDialog(context),
+              ),
+              FitForgeQuickChipAction(
+                icon: Icons.water_drop_rounded,
+                label: '+250 ml',
+                accent: FitForgeColors.mint,
+                onTap: onAddWater,
+              ),
+              FitForgeQuickChipAction(
+                icon: Icons.monitor_weight_outlined,
+                label: ar ? 'تحديث الوزن' : 'Update weight',
+                accent: FitForgeColors.lime,
+                onTap: () => _openQuickWeightDialog(context),
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 12),
         FitForgeAnimatedEntrance(
-          delayMs: 110,
-          child: _DemoCard(
-            icon: Icons.restaurant_rounded,
-            title: 'Nutrition',
-            value: ar
-                ? '$totalCalories / 2400 سعرة'
-                : '$totalCalories / 2,400 kcal',
-            onTap: () => onNavigateTab(2),
+          delayMs: 95,
+          child: FitForgeNutritionHydrationBento(
+            nutritionTitle: ar ? 'التغذية' : 'Nutrition',
+            caloriesText: '$totalCalories',
+            caloriesTargetText: ar ? '/ 2400 سعرة' : '/ 2,400 kcal',
+            calorieProgress: totalCalories / 2400,
+            macroSummary:
+                'P ${totalProteinG.toStringAsFixed(0)}g • C ${totalCarbsG.toStringAsFixed(0)}g • F ${totalFatG.toStringAsFixed(0)}g',
+            hydrationTitle: ar ? 'الترطيب' : 'Hydration',
+            waterText: '$waterMl ml',
+            waterTargetText: '/ 2500 ml',
+            waterProgress: waterMl / 2500,
+            quickWaterLabel: '+250 ml',
+            onTapNutrition: () => onNavigateTab(2),
+            onTapHydration: () => onNavigateTab(2),
+            onAddWater: onAddWater,
           ),
         ),
+        const SizedBox(height: 12),
         FitForgeAnimatedEntrance(
-          delayMs: 160,
-          child: _DemoCard(
-            icon: Icons.insights_rounded,
-            title: 'Progress',
-            value: ar
+          delayMs: 140,
+          child: FitForgeConsistencyHeatmapCard(
+            title: ar ? 'التقدم' : 'Progress',
+            sessionsBadge: ar
                 ? '$completedSessions جلسة مكتملة'
                 : '$completedSessions sessions completed',
+            windowLabel: ar ? 'آخر 14 يوم' : 'Last 14 days',
+            adherenceLabel: ar
+                ? 'معدل الالتزام $adherencePct%'
+                : '$adherencePct% consistency',
+            activeDays: const [0, 2, 3, 2, 0, 2, 3, 1, 3, 3, 2, 2, 3, 3],
             onTap: () => onNavigateTab(3),
           ),
         ),
@@ -1549,6 +1587,7 @@ class _DemoColumn extends StatelessWidget {
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return ListView(
+      padding: const EdgeInsets.only(bottom: 92),
       shrinkWrap: true,
       children: [
         Text(
