@@ -109,4 +109,124 @@ void main() {
     await tester.pump();
     expect(find.text('Rest timer'), findsOneWidget);
   });
+
+  test(
+    'BarbellPlateCalculator computes symmetrical plate loads accurately',
+    () {
+      final load100 = BarbellPlateCalculator.calculate(targetKg: 100);
+      expect(load100.platesPerSide, [25.0, 15.0]);
+      expect(load100.achievableKg, 100.0);
+      expect(load100.remainderKg, 0);
+
+      final emptyBar = BarbellPlateCalculator.calculate(targetKg: 15);
+      expect(emptyBar.platesPerSide, isEmpty);
+      expect(emptyBar.achievableKg, 20.0);
+    },
+  );
+
+  test(
+    'WorkoutPrDetector builds snapshots, suggests overload, and catches PRs',
+    () {
+      final snapshots = WorkoutPrDetector.buildSnapshotsFromLogs(
+        [
+          {
+            'completed_at': '2026-08-28T10:00:00Z',
+            'workout_log_sets': [
+              {
+                'exercise_id': 'ex-1',
+                'set_number': 2,
+                'weight_kg': 80,
+                'reps': 10,
+                'rir': 2,
+              },
+              {
+                'exercise_id': 'ex-1',
+                'set_number': 1,
+                'weight_kg': 80,
+                'reps': 10,
+                'rir': 2.5,
+              },
+            ],
+          },
+          {
+            'completed_at': '2026-08-21T10:00:00Z',
+            'workout_log_sets': [
+              {
+                'exercise_id': 'ex-1',
+                'set_number': 1,
+                'weight_kg': 75,
+                'reps': 10,
+                'rir': 2,
+              },
+            ],
+          },
+        ],
+        {'ex-1'},
+      );
+
+      final ex1 = snapshots['ex-1']!;
+      expect(ex1.lastSets.length, 2);
+      expect(ex1.lastSets.first.setNumber, 1);
+      expect(ex1.bestWeightKg, 80);
+      expect(ex1.suggestedWeightKg(targetRepsMax: 10), closeTo(82.5, 0.01));
+
+      expect(
+        WorkoutPrDetector.isLivePr(baseline: ex1, weightKg: 82.5, reps: 8),
+        isTrue,
+      );
+
+      final prs = WorkoutPrDetector.detectNewPrs(
+        baselines: snapshots,
+        exerciseNames: {'ex-1': 'Bench Press'},
+        loggedByExercise: {
+          'ex-1': [(weightKg: 85.0, reps: 10)],
+        },
+      );
+      expect(prs.length, 1);
+      expect(prs.first.isWeightPr, isTrue);
+      expect(prs.first.is1RmPr, isTrue);
+    },
+  );
+
+  testWidgets(
+    'WorkoutSessionPage shows pinned notes, weight stepper, and plate calculator',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [workoutRepositoryProvider.overrideWithValue(null)],
+          child: MaterialApp(
+            theme: FitForgeTheme.dark,
+            home: const WorkoutSessionPage(
+              sessionId: 'session-1',
+              dayTitle: 'Push A',
+              exercises: [
+                {
+                  'exercise_id': 'ex-1',
+                  'sets': 1,
+                  'reps_min': 8,
+                  'reps_max': 12,
+                  'rest_seconds': 90,
+                  'notes': 'Pause 1s on chest',
+                  'exercises': {'name': 'Incline Press'},
+                },
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Pause 1s on chest'), findsOneWidget);
+      expect(find.text('Target: 8–12 reps'), findsOneWidget);
+
+      await tester.tap(find.text('+2.5 kg'));
+      await tester.pump();
+      expect(find.text('2.5'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.calculate_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Barbell plate calculator'), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    },
+  );
 }

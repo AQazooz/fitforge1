@@ -137,7 +137,65 @@ void main() {
 
     expect(find.text('Body weight trend'), findsOneWidget);
     expect(find.text('78.0 kg'), findsOneWidget);
+    expect(find.text('14-day consistency'), findsOneWidget);
     expect(find.text('Exercise highlights'), findsOneWidget);
     expect(find.text('Barbell Bench Press'), findsOneWidget);
   });
+
+  test(
+    'ProgressSummary computes 30-day muscle breakdown and weekly streak',
+    () {
+      final now = DateTime(2026, 8, 28, 12); // Friday
+      final history = [
+        {
+          'completed_at': DateTime(2026, 8, 28, 10).toUtc().toIso8601String(),
+          'workout_log_sets': [
+            {
+              'reps': 10,
+              'weight_kg': 80,
+              'exercises': {'name': 'Bench Press', 'muscle_group': 'chest'},
+            },
+            {
+              'reps': 10,
+              'weight_kg': 80,
+              'exercises': {'name': 'Bench Press', 'muscle_group': 'chest'},
+            },
+            {
+              'reps': 12,
+              'weight_kg': 50,
+              'exercises': {
+                'name': 'Barbell Row',
+                'muscle_group': 'upper_back',
+              },
+            },
+          ],
+        },
+        {
+          'completed_at': DateTime(2026, 8, 20, 10).toUtc().toIso8601String(),
+          'workout_log_sets': [
+            {
+              'reps': 8,
+              'weight_kg': 100,
+              'exercises': {'name': 'Squat', 'muscle_group': 'legs'},
+            },
+          ],
+        },
+      ];
+
+      final muscles = ProgressSummary.muscleGroupBreakdown(
+        history,
+        now: now.toUtc(),
+      );
+      expect(muscles.length, 3);
+      expect(muscles.first.muscleGroup, 'Chest');
+      expect(muscles.first.sets, 2);
+      expect(muscles.first.sharePct, closeTo(50, 0.1));
+
+      final streak = ProgressSummary.streakFromHistory(history, now: now);
+      expect(streak.consecutiveActiveWeeks, 2);
+      expect(streak.activeDaysLast14Days, 2);
+      expect(streak.last14DaysActivity.length, 14);
+      expect(streak.last14DaysActivity.last, isTrue);
+    },
+  );
 }

@@ -70,6 +70,308 @@ class WorkoutValidator {
   }
 }
 
+class PreviousSetPerformance {
+  const PreviousSetPerformance({
+    required this.setNumber,
+    this.weightKg,
+    this.reps,
+    this.rir,
+  });
+
+  final int setNumber;
+  final double? weightKg;
+  final int? reps;
+  final double? rir;
+
+  String formatCompact() {
+    final w = weightKg == null
+        ? '-'
+        : (weightKg! % 1 == 0
+              ? weightKg!.toStringAsFixed(0)
+              : weightKg!.toStringAsFixed(1));
+    final r = reps == null ? '-' : '$reps';
+    return '$w kg × $r';
+  }
+}
+
+class ExerciseHistorySnapshot {
+  const ExerciseHistorySnapshot({
+    required this.lastSets,
+    required this.bestWeightKg,
+    required this.bestEstimated1RmKg,
+  });
+
+  final List<PreviousSetPerformance> lastSets;
+  final double bestWeightKg;
+  final double bestEstimated1RmKg;
+
+  /// Suggests next working weight using double-progression cues from last session.
+  double? suggestedWeightKg({int? targetRepsMax}) {
+    if (lastSets.isEmpty) return null;
+    double? topWeight;
+    int? repsAtTop;
+    double? rirAtTop;
+    for (final set in lastSets) {
+      final w = set.weightKg;
+      if (w == null || w <= 0) continue;
+      if (topWeight == null || w > topWeight) {
+        topWeight = w;
+        repsAtTop = set.reps;
+        rirAtTop = set.rir;
+      }
+    }
+    if (topWeight == null) return null;
+    final hitRepCap =
+        targetRepsMax != null &&
+        repsAtTop != null &&
+        repsAtTop >= targetRepsMax;
+    final easyRir = rirAtTop != null && rirAtTop >= 2.5;
+    if (hitRepCap || easyRir) {
+      return topWeight + 2.5;
+    }
+    return topWeight;
+  }
+}
+
+class WorkoutPrHit {
+  const WorkoutPrHit({
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.weightKg,
+    required this.reps,
+    required this.estimated1RmKg,
+    required this.isWeightPr,
+    required this.is1RmPr,
+  });
+
+  final String exerciseId;
+  final String exerciseName;
+  final double weightKg;
+  final int reps;
+  final double estimated1RmKg;
+  final bool isWeightPr;
+  final bool is1RmPr;
+}
+
+class WorkoutPrDetector {
+  const WorkoutPrDetector._();
+
+  static double estimate1Rm({required double weightKg, required int reps}) {
+    if (weightKg <= 0 || reps <= 0) return 0;
+    return reps == 1 ? weightKg : weightKg * (1 + reps / 30);
+  }
+
+  static bool isLivePr({
+    required ExerciseHistorySnapshot? baseline,
+    required double? weightKg,
+    required int? reps,
+  }) {
+    if (baseline == null || weightKg == null || weightKg <= 0) return false;
+    final hasHistory =
+        baseline.bestWeightKg > 0 || baseline.bestEstimated1RmKg > 0;
+    if (!hasHistory) return false;
+    final isWeightBeat =
+        baseline.bestWeightKg > 0 && weightKg > baseline.bestWeightKg + 0.01;
+    final est = (reps != null && reps > 0)
+        ? estimate1Rm(weightKg: weightKg, reps: reps)
+        : 0.0;
+    final is1RmBeat =
+        baseline.bestEstimated1RmKg > 0 &&
+        est > baseline.bestEstimated1RmKg + 0.25;
+    return isWeightBeat || is1RmBeat;
+  }
+
+  static Map<String, ExerciseHistorySnapshot> buildSnapshotsFromLogs(
+    List<Map<String, dynamic>> completedLogsDesc,
+    Set<String> targetExerciseIds,
+  ) {
+    final lastSetsByExercise = <String, List<PreviousSetPerformance>>{};
+    final bestWeightByExercise = <String, double>{};
+    final best1RmByExercise = <String, double>{};
+
+    for (final log in completedLogsDesc) {
+      final rawSets = log['workout_log_sets'];
+      if (rawSets is! List) continue;
+      final sessionGrouped = <String, List<PreviousSetPerformance>>{};
+
+      for (final raw in rawSets) {
+        if (raw is! Map<String, dynamic>) continue;
+        final exId = raw['exercise_id'] as String?;
+        if (exId == null || !targetExerciseIds.contains(exId)) continue;
+        final setNumber = (raw['set_number'] as num?)?.toInt() ?? 1;
+        final reps = (raw['reps'] as num?)?.toInt();
+        final weight = (raw['weight_kg'] as num?)?.toDouble();
+        final rir = (raw['rir'] as num?)?.toDouble();
+
+        sessionGrouped
+            .putIfAbsent(exId, () => [])
+            .add(
+              PreviousSetPerformance(
+                setNumber: setNumber,
+                weightKg: weight,
+                reps: reps,
+                rir: rir,
+              ),
+            );
+
+        if (weight != null && weight > 0) {
+          final currentBestW = bestWeightByExercise[exId] ?? 0;
+          if (weight > currentBestW) bestWeightByExercise[exId] = weight;
+          if (reps != null && reps > 0) {
+            final est = estimate1Rm(weightKg: weight, reps: reps);
+            final currentBest1Rm = best1RmByExercise[exId] ?? 0;
+            if (est > currentBest1Rm) best1RmByExercise[exId] = est;
+          }
+        }
+      }
+
+      for (final entry in sessionGrouped.entries) {
+        if (!lastSetsByExercise.containsKey(entry.key)) {
+          final sorted = List<PreviousSetPerformance>.from(entry.value)
+            ..sort((a, b) => a.setNumber.compareTo(b.setNumber));
+          lastSetsByExercise[entry.key] = sorted;
+        }
+      }
+    }
+
+    return {
+      for (final exId in targetExerciseIds)
+        if (lastSetsByExercise.containsKey(exId) ||
+            bestWeightByExercise.containsKey(exId))
+          exId: ExerciseHistorySnapshot(
+            lastSets: lastSetsByExercise[exId] ?? const [],
+            bestWeightKg: bestWeightByExercise[exId] ?? 0,
+            bestEstimated1RmKg: best1RmByExercise[exId] ?? 0,
+          ),
+    };
+  }
+
+  static List<WorkoutPrHit> detectNewPrs({
+    required Map<String, ExerciseHistorySnapshot> baselines,
+    required Map<String, String> exerciseNames,
+    required Map<String, List<({double? weightKg, int? reps})>>
+    loggedByExercise,
+  }) {
+    final hits = <WorkoutPrHit>[];
+    for (final entry in loggedByExercise.entries) {
+      final exId = entry.key;
+      final baseline = baselines[exId];
+      if (baseline == null ||
+          (baseline.bestWeightKg <= 0 && baseline.bestEstimated1RmKg <= 0)) {
+        continue;
+      }
+
+      double bestWeight = 0;
+      int bestWeightReps = 0;
+      double bestEst = 0;
+      double estWeight = 0;
+      int estReps = 0;
+
+      for (final set in entry.value) {
+        final w = set.weightKg;
+        final r = set.reps;
+        if (w == null || w <= 0) continue;
+        if (w > bestWeight) {
+          bestWeight = w;
+          bestWeightReps = r ?? 1;
+        }
+        if (r != null && r > 0) {
+          final est = estimate1Rm(weightKg: w, reps: r);
+          if (est > bestEst) {
+            bestEst = est;
+            estWeight = w;
+            estReps = r;
+          }
+        }
+      }
+
+      final isWeightPr =
+          baseline.bestWeightKg > 0 &&
+          bestWeight > baseline.bestWeightKg + 0.01;
+      final is1RmPr =
+          baseline.bestEstimated1RmKg > 0 &&
+          bestEst > baseline.bestEstimated1RmKg + 0.25;
+
+      if (isWeightPr || is1RmPr) {
+        hits.add(
+          WorkoutPrHit(
+            exerciseId: exId,
+            exerciseName: exerciseNames[exId] ?? 'Exercise',
+            weightKg: is1RmPr ? estWeight : bestWeight,
+            reps: is1RmPr ? estReps : bestWeightReps,
+            estimated1RmKg: bestEst,
+            isWeightPr: isWeightPr,
+            is1RmPr: is1RmPr,
+          ),
+        );
+      }
+    }
+    return hits;
+  }
+}
+
+class PlateBreakdown {
+  const PlateBreakdown({
+    required this.targetKg,
+    required this.barKg,
+    required this.platesPerSide,
+    required this.achievableKg,
+    required this.remainderKg,
+  });
+
+  final double targetKg;
+  final double barKg;
+  final List<double> platesPerSide;
+  final double achievableKg;
+  final double remainderKg;
+}
+
+class BarbellPlateCalculator {
+  const BarbellPlateCalculator._();
+
+  static const defaultPlatesKg = [25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 1.25];
+
+  static PlateBreakdown calculate({
+    required double targetKg,
+    double barKg = 20.0,
+    List<double> availablePlatesKg = defaultPlatesKg,
+  }) {
+    if (!targetKg.isFinite || targetKg <= barKg) {
+      return PlateBreakdown(
+        targetKg: targetKg,
+        barKg: barKg,
+        platesPerSide: const [],
+        achievableKg: barKg,
+        remainderKg: 0,
+      );
+    }
+
+    var remainingPerSide = (targetKg - barKg) / 2;
+    final plates = List<double>.from(availablePlatesKg)
+      ..sort((a, b) => b.compareTo(a));
+    final chosen = <double>[];
+
+    for (final plate in plates) {
+      if (plate <= 0) continue;
+      while (remainingPerSide + 1e-6 >= plate) {
+        chosen.add(plate);
+        remainingPerSide -= plate;
+      }
+    }
+
+    final loadedPerSide = chosen.fold<double>(0, (sum, p) => sum + p);
+    final achievable = barKg + loadedPerSide * 2;
+    final remainder = (targetKg - achievable).abs();
+    return PlateBreakdown(
+      targetKg: targetKg,
+      barKg: barKg,
+      platesPerSide: chosen,
+      achievableKg: achievable,
+      remainderKg: remainder < 0.01 ? 0 : remainder,
+    );
+  }
+}
+
 class WorkoutRepository {
   WorkoutRepository(this._client);
 
@@ -318,6 +620,50 @@ class WorkoutRepository {
     if (row == null) {
       throw StateError('Plan exercise was not found.');
     }
+  }
+
+  Future<void> updatePlanExerciseNotes({
+    required String planExerciseId,
+    String? notes,
+  }) async {
+    _currentUserId();
+    final cleanNotes = notes?.trim();
+    final row = await _client
+        .from('workout_plan_exercises')
+        .update({
+          'notes': (cleanNotes == null || cleanNotes.isEmpty)
+              ? null
+              : cleanNotes,
+        })
+        .eq('id', planExerciseId)
+        .select('id')
+        .maybeSingle();
+    if (row == null) {
+      throw StateError('Plan exercise was not found.');
+    }
+  }
+
+  Future<Map<String, ExerciseHistorySnapshot>> getLastPerformanceForExercises(
+    List<String> exerciseIds,
+  ) async {
+    final userId = _currentUserId();
+    final targetIds = exerciseIds.toSet();
+    if (targetIds.isEmpty) return const {};
+
+    final rows = await _client
+        .from('workout_logs')
+        .select(
+          'id, completed_at, workout_log_sets(exercise_id, set_number, reps, weight_kg, rir)',
+        )
+        .eq('user_id', userId)
+        .not('completed_at', 'is', null)
+        .order('completed_at', ascending: false)
+        .limit(25);
+
+    return WorkoutPrDetector.buildSnapshotsFromLogs(
+      List<Map<String, dynamic>>.from(rows),
+      targetIds,
+    );
   }
 
   Future<List<Map<String, dynamic>>> getRecentSessions({int limit = 10}) async {

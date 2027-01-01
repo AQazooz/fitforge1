@@ -84,6 +84,24 @@ class NutritionDay {
   num? get targetCarbs => target?['carbs_g'] as num?;
   num? get targetFat => target?['fat_g'] as num?;
   num? get targetFiber => target?['fiber_g'] as num?;
+
+  int? get remainingCalories =>
+      targetCalories == null ? null : targetCalories!.toInt() - calories;
+
+  ({double proteinPct, double carbsPct, double fatPct}) get macroEnergyShares {
+    final pCal = protein * 4;
+    final cCal = carbs * 4;
+    final fCal = fat * 9;
+    final total = pCal + cCal + fCal;
+    if (total <= 0) {
+      return (proteinPct: 0, carbsPct: 0, fatPct: 0);
+    }
+    return (
+      proteinPct: (pCal / total) * 100,
+      carbsPct: (cCal / total) * 100,
+      fatPct: (fCal / total) * 100,
+    );
+  }
 }
 
 class NutritionRepository {
@@ -275,6 +293,61 @@ class NutritionRepository {
     if (row == null) {
       throw StateError('Food entry was not found.');
     }
+  }
+
+  Future<int> copyDayMeals({
+    required DateTime fromDay,
+    required DateTime toDay,
+  }) async {
+    final userId = _userId;
+    final source = DateTime(fromDay.year, fromDay.month, fromDay.day);
+    final dest = DateTime(toDay.year, toDay.month, toDay.day);
+    if (source == dest) {
+      throw ArgumentError('Source and destination day must be different.');
+    }
+
+    final sourceLogs = await _client
+        .from('nutrition_logs')
+        .select(
+          'consumed_at, meal_type, food_name, calories, protein_g, carbs_g, fat_g, serving_size',
+        )
+        .eq('user_id', userId)
+        .gte('consumed_at', source.toUtc().toIso8601String())
+        .lt(
+          'consumed_at',
+          source.add(const Duration(days: 1)).toUtc().toIso8601String(),
+        )
+        .order('consumed_at', ascending: true);
+
+    final rows = List<Map<String, dynamic>>.from(sourceLogs);
+    if (rows.isEmpty) return 0;
+
+    final inserts = rows.map((entry) {
+      final oldTime =
+          DateTime.tryParse('${entry['consumed_at']}')?.toLocal() ??
+          DateTime(dest.year, dest.month, dest.day, 12);
+      final shifted = DateTime(
+        dest.year,
+        dest.month,
+        dest.day,
+        oldTime.hour,
+        oldTime.minute,
+      );
+      return {
+        'user_id': userId,
+        'consumed_at': shifted.toUtc().toIso8601String(),
+        'meal_type': entry['meal_type'],
+        'food_name': entry['food_name'],
+        'calories': entry['calories'],
+        'protein_g': entry['protein_g'],
+        'carbs_g': entry['carbs_g'],
+        'fat_g': entry['fat_g'],
+        'serving_size': entry['serving_size'],
+      };
+    }).toList();
+
+    await _client.from('nutrition_logs').insert(inserts);
+    return inserts.length;
   }
 
   static const mealLabels = <String, String>{

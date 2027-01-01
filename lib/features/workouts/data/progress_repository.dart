@@ -12,7 +12,7 @@ class ProgressRepository {
     final data = await _client
         .from('workout_logs')
         .select(
-          'id, started_at, completed_at, notes, workout_plans(name), workout_log_sets(set_number, reps, weight_kg, rir, exercise_id, exercises(name))',
+          'id, started_at, completed_at, notes, workout_plans(name), workout_log_sets(set_number, reps, weight_kg, rir, exercise_id, exercises(name, muscle_group))',
         )
         .eq('user_id', userId)
         .order('started_at', ascending: false)
@@ -30,7 +30,7 @@ class ProgressRepository {
     final data = await _client
         .from('workout_log_sets')
         .select(
-          'exercise_id, reps, weight_kg, rir, workout_logs!inner(user_id, completed_at, started_at), exercises(name)',
+          'exercise_id, reps, weight_kg, rir, workout_logs!inner(user_id, completed_at, started_at), exercises(name, muscle_group)',
         )
         .eq('workout_logs.user_id', userId)
         .order('started_at', referencedTable: 'workout_logs', ascending: false)
@@ -38,6 +38,34 @@ class ProgressRepository {
 
     return List<Map<String, dynamic>>.from(data);
   }
+}
+
+class MuscleGroupVolume {
+  const MuscleGroupVolume({
+    required this.muscleGroup,
+    required this.sets,
+    required this.volumeKg,
+    required this.sharePct,
+  });
+
+  final String muscleGroup;
+  final int sets;
+  final double volumeKg;
+  final double sharePct;
+}
+
+class WorkoutStreakMetrics {
+  const WorkoutStreakMetrics({
+    required this.consecutiveActiveWeeks,
+    required this.activeDaysLast14Days,
+    required this.last14DaysActivity,
+  });
+
+  final int consecutiveActiveWeeks;
+  final int activeDaysLast14Days;
+
+  /// Oldest -> newest (length 14), true if at least one completed session occurred that day.
+  final List<bool> last14DaysActivity;
 }
 
 class ExerciseHighlight {
@@ -256,6 +284,120 @@ class ProgressSummary {
         .toList();
     list.sort((a, b) => b.bestEstimated1RmKg.compareTo(a.bestEstimated1RmKg));
     return list;
+  }
+
+  static List<MuscleGroupVolume> muscleGroupBreakdown(
+    List<Map<String, dynamic>> history, {
+    int days = 30,
+    DateTime? now,
+  }) {
+    final reference = (now ?? DateTime.now()).toUtc();
+    final cutoff = reference.subtract(Duration(days: days));
+    final setsByMuscle = <String, int>{};
+    final volumeByMuscle = <String, double>{};
+    var totalSets = 0;
+
+    for (final session in history) {
+      final completedRaw = session['completed_at'] as String?;
+      if (completedRaw == null) continue;
+      final completedAt = DateTime.tryParse(completedRaw)?.toUtc();
+      if (completedAt == null || completedAt.isBefore(cutoff)) continue;
+
+      final rawSets = session['workout_log_sets'];
+      if (rawSets is! List) continue;
+      for (final raw in rawSets) {
+        if (raw is! Map<String, dynamic>) continue;
+        final reps = (raw['reps'] as num?)?.toDouble();
+        if (reps == null || reps <= 0) continue;
+        final ex = raw['exercises'];
+        final rawMuscle = ex is Map<String, dynamic>
+            ? (ex['muscle_group'] as String?)?.trim()
+            : null;
+        final label = (rawMuscle == null || rawMuscle.isEmpty)
+            ? 'Other'
+            : _formatMuscleLabel(rawMuscle);
+        final weight = (raw['weight_kg'] as num?)?.toDouble() ?? 0;
+
+        totalSets++;
+        setsByMuscle[label] = (setsByMuscle[label] ?? 0) + 1;
+        volumeByMuscle[label] =
+            (volumeByMuscle[label] ?? 0) + (weight > 0 ? weight * reps : 0);
+      }
+    }
+
+    if (totalSets == 0) return const [];
+
+    final list = setsByMuscle.entries
+        .map(
+          (entry) => MuscleGroupVolume(
+            muscleGroup: entry.key,
+            sets: entry.value,
+            volumeKg: volumeByMuscle[entry.key] ?? 0,
+            sharePct: (entry.value / totalSets) * 100,
+          ),
+        )
+        .toList();
+    list.sort((a, b) => b.sets.compareTo(a.sets));
+    return list;
+  }
+
+  static WorkoutStreakMetrics streakFromHistory(
+    List<Map<String, dynamic>> history, {
+    DateTime? now,
+  }) {
+    final reference = (now ?? DateTime.now()).toLocal();
+    final today = DateTime(reference.year, reference.month, reference.day);
+    final completedDays = <DateTime>{};
+
+    for (final session in history) {
+      final raw = session['completed_at'] as String?;
+      if (raw == null) continue;
+      final dt = DateTime.tryParse(raw)?.toLocal();
+      if (dt == null) continue;
+      completedDays.add(DateTime(dt.year, dt.month, dt.day));
+    }
+
+    final last14 = List<bool>.generate(14, (i) {
+      final day = today.subtract(Duration(days: 13 - i));
+      return completedDays.contains(day);
+    });
+    final active14Count = last14.where((active) => active).length;
+
+    // Count consecutive Monday-Sunday weeks with >= 1 completed workout.
+    DateTime weekStartOf(DateTime date) {
+      final d = DateTime(date.year, date.month, date.day);
+      return d.subtract(Duration(days: d.weekday - 1));
+    }
+
+    final activeWeeks = completedDays.map(weekStartOf).toSet();
+    final currentWeek = weekStartOf(today);
+    var probe = activeWeeks.contains(currentWeek)
+        ? currentWeek
+        : currentWeek.subtract(const Duration(days: 7));
+    var streak = 0;
+    while (activeWeeks.contains(probe)) {
+      streak++;
+      probe = probe.subtract(const Duration(days: 7));
+    }
+
+    return WorkoutStreakMetrics(
+      consecutiveActiveWeeks: streak,
+      activeDaysLast14Days: active14Count,
+      last14DaysActivity: last14,
+    );
+  }
+
+  static String _formatMuscleLabel(String raw) {
+    final normalized = raw.trim().replaceAll('_', ' ');
+    if (normalized.isEmpty) return 'Other';
+    return normalized
+        .split(RegExp(r'\s+'))
+        .map(
+          (w) => w.isEmpty
+              ? ''
+              : '${w[0].toUpperCase()}${w.substring(1).toLowerCase()}',
+        )
+        .join(' ');
   }
 }
 

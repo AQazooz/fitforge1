@@ -141,6 +141,34 @@ void main() {
 
     expect(find.text('Grilled Chicken'), findsOneWidget);
     expect(find.text('330 kcal'), findsNWidgets(2));
+    expect(find.text('2070 kcal left'), findsOneWidget);
+    expect(find.text('Copy yesterday'), findsOneWidget);
     expect(find.text('Daily fiber goal: 32 g'), findsOneWidget);
+  });
+
+  test('NutritionDay computes remainingCalories and macroEnergyShares', () {
+    const day = NutritionDay(
+      target: {'calories': 2000},
+      logs: [
+        {'calories': 500, 'protein_g': 50, 'carbs_g': 50, 'fat_g': 11.111},
+      ],
+    );
+    expect(day.remainingCalories, 1500);
+    final split = day.macroEnergyShares;
+    expect(split.proteinPct, closeTo(40, 0.5));
+    expect(split.carbsPct, closeTo(40, 0.5));
+    expect(split.fatPct, closeTo(20, 0.5));
+  });
+
+  test('NutritionRepository requires authentication on copyDayMeals', () async {
+    final client = SupabaseClient('https://example.supabase.co', 'test-key');
+    final repo = NutritionRepository(client);
+    await expectLater(
+      repo.copyDayMeals(
+        fromDay: DateTime(2026, 8, 27),
+        toDay: DateTime(2026, 8, 28),
+      ),
+      throwsA(isA<StateError>()),
+    );
   });
 }
